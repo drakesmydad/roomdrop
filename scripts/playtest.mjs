@@ -23,26 +23,25 @@ async function overflow(page) {
 }
 
 async function shot(page, name) {
-  await page.screenshot({ path: `${ART}/${name}.png`, fullPage: true });
+  await page.screenshot({ path: `${ART}/${name}.png`, fullPage: false });
 }
 
-async function clickIf(page, selector) {
-  const el = page.locator(selector).first();
-  if (await el.count()) {
-    await el.click({ timeout: 3000 }).catch(() => {});
-    return true;
+async function dismissHowTo(page, capture = false) {
+  if (await page.getByTestId('how-to-card').count()) {
+    if (capture) await shot(page, '03-how-to-play');
+    await page.getByTestId('howto-gotit').click();
   }
-  return false;
 }
 
 async function playOdd(page) {
-  await page.getByTestId('game-odd').click();
   await page.getByTestId('start-round').click();
+  await waitFor(page, '[data-testid="how-to-card"]');
+  await dismissHowTo(page, true);
   await waitFor(page, '[data-testid="hold-reveal"]');
   const card = page.getByTestId('hold-reveal');
   await card.dispatchEvent('pointerdown');
-  await page.waitForTimeout(400);
-  await shot(page, '02-odd-one-out-role');
+  await page.waitForTimeout(350);
+  await shot(page, '04-odd-one-out-guided');
   await card.dispatchEvent('pointerup');
   await page.getByTestId('card-ready').click();
 
@@ -56,7 +55,6 @@ async function playOdd(page) {
   }
 
   await waitFor(page, '[data-testid="vote-player"]');
-  await shot(page, '03-odd-one-out-vote');
   await page.getByTestId('vote-player').first().click();
 
   for (let i = 0; i < 20; i += 1) {
@@ -83,11 +81,14 @@ async function playOdd(page) {
 }
 
 async function playFake(page) {
+  await page.getByTestId('change-game').click();
+  await waitFor(page, '[data-testid="game-picker"]');
   await page.getByTestId('game-fake').click();
   await page.getByTestId('start-round').click();
+  await dismissHowTo(page);
   await waitFor(page, '[data-testid="fake-input"]');
   await page.getByTestId('give-lie').click();
-  await page.getByTestId('fake-input').fill('playtest lie ' + Date.now());
+  await page.getByTestId('fake-input').fill('the marching band starts grilling');
   await page.getByTestId('fake-submit').click();
 
   for (let i = 0; i < 25; i += 1) {
@@ -109,7 +110,7 @@ async function playFake(page) {
     await page.waitForTimeout(400);
   }
   await waitFor(page, '[data-testid="fake-reveal"]');
-  await shot(page, '04-fake-it-reveal');
+  await shot(page, '05-fake-it-reveal-clean');
   await page.getByTestId('continue').click();
   await waitFor(page, '[data-testid="scoreboard"]');
   await page.getByTestId('continue').click();
@@ -117,8 +118,10 @@ async function playFake(page) {
 }
 
 async function playHot(page) {
+  await page.getByTestId('change-game').click();
   await page.getByTestId('game-hot').click();
   await page.getByTestId('start-round').click();
+  await dismissHowTo(page);
   await waitFor(page, '[data-testid="vote-player"]');
   await page.getByTestId('vote-player').first().click();
   for (let i = 0; i < 25; i += 1) {
@@ -126,7 +129,7 @@ async function playHot(page) {
     await page.waitForTimeout(400);
   }
   await waitFor(page, '[data-testid="hot-reveal"]');
-  await shot(page, '05-hot-seat-reveal');
+  await shot(page, '06-hot-seat-reveal');
   await page.getByTestId('continue').click();
 
   for (let i = 0; i < 20; i += 1) {
@@ -137,9 +140,6 @@ async function playHot(page) {
     await page.waitForTimeout(400);
   }
   await waitFor(page, '[data-testid="scoreboard"]');
-  await page.getByTestId('end-night').click();
-  await waitFor(page, '[data-testid="awards"]');
-  await shot(page, '06-awards');
 }
 
 const browser = await chromium.launch({ headless: true });
@@ -150,30 +150,40 @@ page.on('console', (msg) => {
 page.on('pageerror', (err) => errors.push(String(err)));
 
 await page.goto(BASE, { waitUntil: 'networkidle' });
+await waitFor(page, '[data-testid="home-screen"]');
+const homeOverflow = await overflow(page);
+await shot(page, '01-home');
+
 await page.getByTestId('home-demo').click();
-await waitFor(page, '[data-testid="qr-code"]', 25000);
-await page.waitForTimeout(500);
+await waitFor(page, '[data-testid="lobby-clean"]', 25000);
+await waitFor(page, '[data-testid="qr-code"]');
+await page.waitForTimeout(400);
 const lobbyOverflow = await overflow(page);
-await shot(page, '01-lobby-qr');
+const lobbyHasToggleWall = await page.getByText('Decoy Word').count();
+await shot(page, '02-lobby-clean');
+
+await page.getByTestId('change-game').click();
+await waitFor(page, '[data-testid="game-picker"]');
+await page.getByRole('button', { name: 'Close' }).click();
+await page.getByTestId('settings-packs').click();
+await waitFor(page, '[data-testid="settings-sheet"]');
+await page.getByRole('button', { name: 'Done' }).click();
 
 await playOdd(page);
 await playFake(page);
 await playHot(page);
 
-await page.getByRole('button', { name: 'Back to lobby' }).click();
-await page.getByRole('button', { name: 'Leave' }).click();
-await page.getByTestId('home-packs').click();
-await page.getByTestId('new-pack').click();
-await waitFor(page, '[data-testid="pack-builder"]');
-await shot(page, '07-custom-packs');
-
 const finalOverflow = await overflow(page);
 const result = {
   errors,
+  homeOverflow,
   lobbyOverflow,
   finalOverflow,
+  lobbyHasToggleWall,
   screenshots: fs.readdirSync(ART).filter((name) => name.endsWith('.png')),
 };
 console.log(JSON.stringify(result, null, 2));
 await browser.close();
-if (errors.length || lobbyOverflow.overflow || finalOverflow.overflow) process.exit(1);
+if (errors.length || homeOverflow.overflow || lobbyOverflow.overflow || finalOverflow.overflow || lobbyHasToggleWall) {
+  process.exit(1);
+}

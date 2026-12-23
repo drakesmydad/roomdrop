@@ -1,7 +1,7 @@
 import type { HotTally } from '../types';
 
 export const HOT_WIN_POINTS = 100;
-export const HOT_GUESS_BONUS = 75;
+export const HOT_GUESS_BONUS = 150;
 
 export function tallyHotVotes(votes: Record<string, string>, playerIds: string[]): HotTally {
   const counts: Record<string, number> = {};

@@ -3,19 +3,21 @@ import QRCode from 'qrcode';
 import { haptic, setMuted, sfx } from './audio';
 import { recapText } from './awards';
 import { pickLie } from './games/fakeIt';
+import { HOW_TO, loadSeenHowTo, markHowToSeen } from './howto';
 import { bootstrapDiscord } from './net/discord';
 import { joinUrl } from './net/transport';
 import { AVATARS, allPacks, decodePack, emptyCustomPack, encodePack, sharePackUrl } from './packs';
 import { session } from './session';
 import { loadPersist, loadSession, savePersist } from './storage';
-import type { GameId, Pack, PublicRoom } from './types';
+import type { GameId, Pack, Player, PublicRoom } from './types';
 
-type Screen = 'home' | 'host' | 'join' | 'packs' | 'builder' | 'play';
+type Screen = 'home' | 'packs' | 'builder' | 'play';
+type Sheet = 'menu' | 'games' | 'settings' | 'howto' | 'pass' | 'guidelines' | null;
 
-const GAME_META: Record<GameId, { name: string; blurb: string; theme: string }> = {
-  odd: { name: 'Odd One Out', blurb: 'Word bluffing + chaos twists', theme: 'theme-odd' },
-  fake: { name: 'Fake It', blurb: 'Trivia lies and fill-in-the-blank', theme: 'theme-fake' },
-  hot: { name: 'Hot Seat', blurb: 'Most Likely To, secretly', theme: 'theme-hot' },
+const GAME_META: Record<GameId, { name: string; theme: string }> = {
+  odd: { name: 'Odd One Out', theme: 'theme-odd' },
+  fake: { name: 'Fake It', theme: 'theme-fake' },
+  hot: { name: 'Hot Seat', theme: 'theme-hot' },
 };
 
 export default function App() {
@@ -28,14 +30,18 @@ export default function App() {
   const [familyFilter, setFamilyFilter] = useState(persist0.familyFilter);
   const [customPacks, setCustomPacks] = useState<Pack[]>(persist0.customPacks);
   const [tick, setTick] = useState(0);
-  const [modal, setModal] = useState<'pass' | 'guidelines' | null>(null);
+  const [sheet, setSheet] = useState<Sheet>(null);
   const [builder, setBuilder] = useState<Pack>(emptyCustomPack());
   const [importCode, setImportCode] = useState('');
   const [qr, setQr] = useState('');
+  const [qrOpen, setQrOpen] = useState(false);
   const [hold, setHold] = useState(false);
   const [seenCard, setSeenCard] = useState(false);
   const [draft, setDraft] = useState('');
   const [discordNote, setDiscordNote] = useState('');
+  const [seenHowTo, setSeenHowTo] = useState<Record<string, boolean>>(() => loadSeenHowTo());
+  const [pendingStart, setPendingStart] = useState(false);
+  const [guestHowTo, setGuestHowTo] = useState<GameId | null>(null);
 
   useEffect(() => session.subscribe(() => setTick((n) => n + 1)), []);
   useEffect(() => {
@@ -48,10 +54,7 @@ export default function App() {
     const params = new URLSearchParams(window.location.search);
     const room = params.get('room');
     const pack = params.get('pack');
-    if (room) {
-      setCode(room.toUpperCase());
-      setScreen('join');
-    }
+    if (room) setCode(room.toUpperCase());
     if (pack) {
       try {
         const decoded = decodePack(pack);
@@ -66,7 +69,7 @@ export default function App() {
       setAvatar(saved.avatar);
     }
     void bootstrapDiscord().then((info) => {
-      if (info.inDiscord) setDiscordNote('Discord Activity mode');
+      if (info.inDiscord) setDiscordNote('Playing inside Discord');
     });
   }, []);
 
@@ -88,7 +91,15 @@ export default function App() {
     setDraft('');
   }, [room?.phase, room?.round]);
 
+  useEffect(() => {
+    if (!room || session.isHost) return;
+    if (room.phase === 'lobby' || room.phase === 'awards') return;
+    const game = room.settings.game;
+    if (!seenHowTo[game]) setGuestHowTo(game);
+  }, [room?.phase, room?.settings.game, seenHowTo]);
+
   const packs = useMemo(() => allPacks(customPacks), [customPacks]);
+  const displayName = name.trim() || 'You';
 
   function persistName() {
     savePersist({ customPacks, muted, familyFilter, lastName: name, lastAvatar: avatar });
@@ -96,13 +107,13 @@ export default function App() {
 
   async function startHost(demo = false) {
     persistName();
-    await session.hostRoom(name || 'Host', avatar, demo);
+    await session.hostRoom(displayName, avatar, demo);
     setScreen('play');
   }
 
   async function startJoin() {
     persistName();
-    await session.joinRoom(code, name || 'Guest', avatar);
+    await session.joinRoom(code, displayName === 'You' ? 'Guest' : displayName, avatar);
     setScreen('play');
   }
 
@@ -111,9 +122,28 @@ export default function App() {
     sfx.tap();
   }
 
+  function openHowTo(game: GameId, startAfter = false) {
+    setPendingStart(startAfter);
+    setSheet('howto');
+    setGuestHowTo(game);
+  }
+
+  function finishHowTo() {
+    const game = room?.settings.game ?? guestHowTo ?? 'odd';
+    markHowToSeen(game);
+    setSeenHowTo((prev) => ({ ...prev, [game]: true }));
+    setSheet(null);
+    setGuestHowTo(null);
+    if (pendingStart) {
+      setPendingStart(false);
+      session.act({ type: 'startRound' });
+    }
+  }
+
   if (screen === 'play' && room) {
+    const showGuestHowTo = Boolean(guestHowTo && sheet !== 'howto' && !session.isHost);
     return (
-      <div className={`app ${theme}`} data-tick={tick}>
+      <div className={`app with-dock ${theme}`} data-tick={tick}>
         <PlayScreen
           room={room}
           youId={session.playerId}
@@ -126,6 +156,8 @@ export default function App() {
           draft={draft}
           setDraft={setDraft}
           qr={qr}
+          qrOpen={qrOpen}
+          setQrOpen={setQrOpen}
           error={session.error}
           muted={muted}
           onMute={toggleMute}
@@ -133,10 +165,43 @@ export default function App() {
             session.leave();
             setScreen('home');
           }}
-          onPass={() => setModal('pass')}
-          onGuidelines={() => setModal('guidelines')}
+          onHowTo={() => openHowTo(room.settings.game, false)}
+          onChangeGame={() => setSheet('games')}
+          onSettings={() => setSheet('settings')}
+          onStart={() => {
+            if (!seenHowTo[room.settings.game]) openHowTo(room.settings.game, true);
+            else session.act({ type: 'startRound' });
+          }}
         />
-        {modal ? <Modals kind={modal} onClose={() => setModal(null)} /> : null}
+        {sheet === 'games' ? (
+          <GamePicker
+            current={room.settings.game}
+            isHost={session.isHost}
+            onPick={(game) => {
+              session.act({ type: 'setGame', game });
+              setSheet(null);
+            }}
+            onClose={() => setSheet(null)}
+          />
+        ) : null}
+        {sheet === 'settings' ? (
+          <SettingsSheet
+            room={room}
+            packs={packs}
+            isHost={session.isHost}
+            onPass={() => setSheet('pass')}
+            onGuidelines={() => setSheet('guidelines')}
+            onCustom={() => {
+              setSheet(null);
+              setScreen('packs');
+            }}
+            onClose={() => setSheet(null)}
+          />
+        ) : null}
+        {sheet === 'howto' || showGuestHowTo ? (
+          <HowToCard game={guestHowTo ?? room.settings.game} onDone={finishHowTo} />
+        ) : null}
+        {sheet === 'pass' || sheet === 'guidelines' ? <Modals kind={sheet} onClose={() => setSheet(null)} /> : null}
       </div>
     );
   }
@@ -147,98 +212,91 @@ export default function App() {
         <div className="brand">
           ROOM<span>DROP</span>
         </div>
-        <div className="row">
-          <button className="icon-btn" onClick={toggleMute} aria-label="Mute">
-            {muted ? 'Muted' : 'Sound'}
+        <button className="icon-btn" data-testid="home-menu" aria-label="Menu" onClick={() => setSheet(sheet === 'menu' ? null : 'menu')}>
+          •••
+        </button>
+      </header>
+
+      {sheet === 'menu' ? (
+        <div className="card menu-pop stack" data-testid="home-menu-sheet">
+          <button className="btn ghost" onClick={toggleMute}>
+            {muted ? 'Unmute sounds' : 'Mute sounds'}
           </button>
-          <button className="icon-btn" onClick={() => setModal('pass')}>
-            Pass
+          <button
+            className="btn ghost"
+            data-testid="home-packs"
+            onClick={() => {
+              setSheet(null);
+              setScreen('packs');
+            }}
+          >
+            Custom Packs
+          </button>
+          <button className="btn ghost" onClick={() => setSheet('pass')}>
+            Host Pass
+          </button>
+          <button className="btn ghost" onClick={() => setSheet('guidelines')}>
+            Guidelines
           </button>
         </div>
-      </header>
+      ) : null}
 
       {screen === 'home' && (
         <>
-          <section className="card hero stack">
+          <section className="card hero stack" data-testid="home-screen">
             <div className="kicker">Group Party Games</div>
-            <h1>Scan QR, Play on Your Phone</h1>
-            <p className="muted">Three games. One room. Zero downloads. Host a night, or demo it solo with bots.</p>
+            <h1>RoomDrop</h1>
+            <p className="muted">Scan a QR code. Play party games on your own phone.</p>
             {discordNote ? <div className="badge">{discordNote}</div> : null}
           </section>
-          <div className="stack">
-            <button className="btn" data-testid="home-host" onClick={() => setScreen('host')}>
-              Host a Room
-            </button>
-            <button className="btn secondary" data-testid="home-join" onClick={() => setScreen('join')}>
-              Join with Code
-            </button>
-            <button
-              className="btn ghost"
-              data-testid="home-demo"
-              onClick={() => {
-                persistName();
-                void session.hostRoom(name || 'Host', avatar, true).then(() => setScreen('play'));
-              }}
-            >
-              Quick Demo (Solo + 3 Bots)
-            </button>
-            <button className="btn ghost" data-testid="home-packs" onClick={() => setScreen('packs')}>
-              Packs & Custom Builder
-            </button>
-            <button className="btn ghost" onClick={() => setModal('guidelines')}>
-              Report / Community Guidelines
-            </button>
-          </div>
-        </>
-      )}
-
-      {(screen === 'host' || screen === 'join') && (
-        <section className="card stack">
-          <h2>{screen === 'host' ? 'Host a Room' : 'Join a Room'}</h2>
-          {screen === 'join' && (
+          <section className="card stack">
             <input
               className="field"
-              data-testid="join-code"
-              placeholder="Room code"
-              value={code}
-              maxLength={4}
-              onChange={(event) => setCode(event.target.value.toUpperCase())}
+              data-testid="nickname"
+              placeholder="Your nickname"
+              value={name}
+              maxLength={16}
+              onChange={(event) => setName(event.target.value)}
             />
-          )}
-          <input
-            className="field"
-            data-testid="nickname"
-            placeholder="Nickname"
-            value={name}
-            maxLength={16}
-            onChange={(event) => setName(event.target.value)}
-          />
-          <div className="avatars">
-            {AVATARS.map((item) => (
-              <button key={item} className={`avatar-pick ${avatar === item ? 'on' : ''}`} onClick={() => setAvatar(item)}>
-                {item}
-              </button>
-            ))}
-          </div>
-          {session.error ? <div className="notice">{session.error}</div> : null}
-          {screen === 'host' ? (
-            <>
-              <button className="btn" data-testid="create-room" disabled={session.connecting} onClick={() => void startHost(false)}>
-                Create Room
-              </button>
-              <button className="btn secondary" data-testid="create-demo" disabled={session.connecting} onClick={() => void startHost(true)}>
-                Quick Demo (Solo + 3 Bots)
-              </button>
-            </>
-          ) : (
-            <button className="btn" data-testid="join-room" disabled={session.connecting || code.length < 4} onClick={() => void startJoin()}>
-              Join Live
-            </button>
-          )}
-          <button className="btn ghost" onClick={() => setScreen('home')}>
-            Back
+            <div className="avatars">
+              {AVATARS.slice(0, 8).map((item) => (
+                <button key={item} className={`avatar-pick ${avatar === item ? 'on' : ''}`} onClick={() => setAvatar(item)}>
+                  {item}
+                </button>
+              ))}
+            </div>
+          </section>
+          <button className="btn xl" data-testid="home-host" disabled={session.connecting} onClick={() => void startHost(false)}>
+            Host a Party
           </button>
-        </section>
+          <section className="card stack">
+            <div className="kicker">Join friends</div>
+            <div className="grid-2">
+              <input
+                className="field"
+                data-testid="join-code"
+                placeholder="CODE"
+                value={code}
+                maxLength={4}
+                onChange={(event) => setCode(event.target.value.toUpperCase())}
+              />
+              <button className="btn secondary" data-testid="home-join" disabled={session.connecting || code.length < 4} onClick={() => void startJoin()}>
+                Join
+              </button>
+            </div>
+          </section>
+          {session.error ? <div className="notice">{session.error}</div> : null}
+          <button
+            className="btn ghost"
+            data-testid="home-demo"
+            onClick={() => {
+              persistName();
+              void session.hostRoom(displayName, avatar, true).then(() => setScreen('play'));
+            }}
+          >
+            Try Solo (Play with Bots)
+          </button>
+        </>
       )}
 
       {screen === 'packs' && (
@@ -265,7 +323,7 @@ export default function App() {
             setBuilder(pack);
             setScreen('builder');
           }}
-          onBack={() => setScreen('home')}
+          onBack={() => setScreen(session.room ? 'play' : 'home')}
         />
       )}
 
@@ -282,7 +340,7 @@ export default function App() {
         />
       )}
 
-      {modal ? <Modals kind={modal} onClose={() => setModal(null)} /> : null}
+      {sheet === 'pass' || sheet === 'guidelines' ? <Modals kind={sheet} onClose={() => setSheet(null)} /> : null}
     </div>
   );
 }
@@ -299,16 +357,20 @@ function PlayScreen(props: {
   draft: string;
   setDraft: (value: string) => void;
   qr: string;
+  qrOpen: boolean;
+  setQrOpen: (value: boolean) => void;
   error: string | null;
   muted: boolean;
   onMute: () => void;
   onLeave: () => void;
-  onPass: () => void;
-  onGuidelines: () => void;
+  onHowTo: () => void;
+  onChangeGame: () => void;
+  onSettings: () => void;
+  onStart: () => void;
 }) {
   const { room, youId, isHost } = props;
-  const me = room.players.find((player) => player.id === youId);
   const game = GAME_META[room.settings.game];
+  const step = stepFor(room);
 
   return (
     <>
@@ -322,6 +384,9 @@ function PlayScreen(props: {
           </div>
         </div>
         <div className="row">
+          <button className="icon-btn" data-testid="how-to-play" aria-label="How to play" onClick={props.onHowTo}>
+            ?
+          </button>
           <button className="icon-btn" onClick={props.onMute}>
             {props.muted ? 'Muted' : 'Sound'}
           </button>
@@ -332,15 +397,24 @@ function PlayScreen(props: {
       </header>
 
       {props.error ? <div className="notice">{props.error}</div> : null}
+      {step ? <div className="step-pill" data-testid="step-pill">{step}</div> : null}
 
       {room.phase === 'lobby' && (
-        <Lobby room={room} isHost={isHost} qr={props.qr} onPass={props.onPass} onGuidelines={props.onGuidelines} />
+        <Lobby
+          room={room}
+          isHost={isHost}
+          qr={props.qr}
+          qrOpen={props.qrOpen}
+          setQrOpen={props.setQrOpen}
+          onChangeGame={props.onChangeGame}
+          onSettings={props.onSettings}
+        />
       )}
 
       {room.phase === 'odd-reveal' && (
         <section className="card stack">
-          <div className="kicker">Hold to Reveal</div>
           <h2>Your secret card</h2>
+          <div className="banner">Press & hold the card below. Release to hide it from people next to you.</div>
           <div
             className={`hold-card ${props.hold ? 'open' : ''}`}
             data-testid="hold-reveal"
@@ -357,17 +431,21 @@ function PlayScreen(props: {
               <div>
                 <div className="kicker">{props.card.category}</div>
                 <h2>{props.card.display}</h2>
-                <p className="muted">{props.card.decoy ? 'Trust nobody. Maybe not even this word.' : 'Keep this off nearby screens.'}</p>
+                <p className="muted">
+                  {props.card.role === 'imposter' && !props.card.decoy
+                    ? 'Blend in! Pretend you know the word.'
+                    : "Give a clue that fits — don't say the word!"}
+                </p>
               </div>
             ) : (
               <div>
-                <h2>Hold</h2>
-                <p className="muted">Press and hold so shoulder-surfers see nothing.</p>
+                <h2>Hold to reveal</h2>
+                <p className="muted">Only you should see this.</p>
               </div>
             )}
           </div>
           <button className="btn" data-testid="card-ready" disabled={!props.seenCard} onClick={() => session.act({ type: 'readyReveal' })}>
-            I memorized it
+            Got it — hide my card
           </button>
         </section>
       )}
@@ -378,7 +456,8 @@ function PlayScreen(props: {
 
       {room.phase === 'odd-vote' && (
         <VotePlayers
-          title="Who is the Odd One Out?"
+          title="Who is faking it?"
+          hint="Vote for the player you think never saw the real word."
           room={room}
           youId={youId}
           voted={Boolean(room.odd?.votes[youId])}
@@ -388,12 +467,12 @@ function PlayScreen(props: {
 
       {room.phase === 'odd-reveal-imposter' && room.odd && (
         <section className="card stack" data-testid="odd-reveal">
-          <div className="kicker">The Reveal</div>
+          <div className="banner">Here’s who was faking it — and the real secret word.</div>
           {room.odd.noImposter ? (
-            <h2>Chaos! There was no Odd One Out.</h2>
+            <h2>Plot twist: nobody was faking it. Everyone had the same word.</h2>
           ) : (
             <h2>
-              Odd One Out:{' '}
+              The faker:{' '}
               {room.players
                 .filter((player) => room.odd?.revealedImposterIds?.includes(player.id))
                 .map((player) => player.name)
@@ -401,30 +480,30 @@ function PlayScreen(props: {
             </h2>
           )}
           <p>Secret word: {room.odd.secretWord}</p>
-          {room.odd.tally?.tie ? <p className="muted">Tie vote — nobody was locked in.</p> : null}
+          {room.odd.tally?.tie ? <p className="muted">The vote tied, so nobody was voted out.</p> : null}
           {isHost ? (
             <button className="btn" data-testid="continue" onClick={() => session.act({ type: 'continue' })}>
               Continue
             </button>
           ) : (
-            <p className="muted">Waiting on the host…</p>
+            <p className="muted">Waiting for the host…</p>
           )}
         </section>
       )}
 
       {room.phase === 'odd-guess' && (
         <section className="card stack">
-          <div className="kicker">Last Chance Steal</div>
-          <h2>Guess the secret word</h2>
+          <h2>Last chance to steal the win</h2>
+          <div className="banner">If the faker guesses the secret word, they steal the round.</div>
           {room.odd?.revealedImposterIds?.includes(youId) ? (
             <>
-              <input className="field" data-testid="odd-guess" value={props.draft} onChange={(event) => props.setDraft(event.target.value)} />
+              <input className="field" data-testid="odd-guess" value={props.draft} onChange={(event) => props.setDraft(event.target.value)} placeholder="Guess the secret word" />
               <button className="btn" onClick={() => session.act({ type: 'submitGuess', text: props.draft })}>
                 Steal the round
               </button>
             </>
           ) : (
-            <p className="muted">The Odd One Out is guessing…</p>
+            <p className="muted">The faker is guessing the secret word…</p>
           )}
           {isHost ? (
             <button className="btn ghost" onClick={() => session.act({ type: 'continue' })}>
@@ -434,26 +513,29 @@ function PlayScreen(props: {
         </section>
       )}
 
-      {room.phase === 'odd-score' && room.odd && <ScorePhase room={room} deltas={room.odd.scoreDeltas} isHost={isHost} extra={room.odd.steal ? 'Steal successful!' : undefined} />}
+      {room.phase === 'odd-score' && room.odd && (
+        <ScorePhase room={room} deltas={room.odd.scoreDeltas} isHost={isHost} extra={room.odd.steal ? 'The faker stole the win!' : 'Round over'} />
+      )}
 
       {room.phase === 'fake-write' && room.fake && (
         <section className="card stack">
-          <div className="kicker">{room.fake.prompt.kind === 'trivia' ? 'Weird Real Trivia' : 'Fill in the blank'}</div>
+          <div className="kicker">{room.fake.prompt.kind === 'trivia' ? 'Weird but true' : 'Finish the sentence'}</div>
           <h2>{room.fake.prompt.prompt}</h2>
+          <div className="banner">Write a fake answer that could fool your friends.</div>
           {room.fake.submittedIds.includes(youId) ? (
-            <p className="muted">Lie locked. Waiting on the room…</p>
+            <p className="muted">Answer locked. Waiting for everyone else…</p>
           ) : (
             <>
-              <textarea className="field" data-testid="fake-input" value={props.draft} onChange={(event) => props.setDraft(event.target.value)} />
+              <textarea className="field" data-testid="fake-input" value={props.draft} onChange={(event) => props.setDraft(event.target.value)} placeholder="Your fake answer" />
               <button
                 className="btn secondary"
                 data-testid="give-lie"
                 onClick={() => props.setDraft(pickLie(room.fake!.prompt, [props.draft], Math.random))}
               >
-                Give Me a Lie
+                Need an idea? Fill a lie
               </button>
               <button className="btn" data-testid="fake-submit" onClick={() => session.act({ type: 'submitFake', text: props.draft })}>
-                Submit fake
+                Submit my answer
               </button>
             </>
           )}
@@ -462,8 +544,12 @@ function PlayScreen(props: {
 
       {room.phase === 'fake-vote' && room.fake?.answers && (
         <section className="card stack">
-          <div className="kicker">Vote</div>
-          <h2>{room.fake.prompt.kind === 'trivia' ? 'Which answer is real?' : 'Which lie is funniest?'}</h2>
+          <h2>{room.fake.prompt.kind === 'trivia' ? 'Which answer is the real one?' : 'Which answer is the funniest?'}</h2>
+          <div className="banner">
+            {room.fake.prompt.kind === 'trivia'
+              ? 'Pick the true answer. You cannot vote for your own lie.'
+              : 'Pick the funniest lie. You cannot vote for yourself.'}
+          </div>
           {room.fake.answers.map((answer) => (
             <button
               key={answer.id}
@@ -480,24 +566,33 @@ function PlayScreen(props: {
 
       {(room.phase === 'fake-reveal' || room.phase === 'fake-score') && room.fake && (
         <section className="card stack" data-testid="fake-reveal">
-          <div className="kicker">Who fooled whom</div>
           <h2>{room.fake.prompt.prompt}</h2>
-          {room.fake.prompt.answer ? <p>Truth: {room.fake.prompt.answer}</p> : null}
+          <div className="banner">See who fooled whom. Lies earn points when friends fall for them.</div>
           {room.fake.answers?.map((answer) => {
             const author = room.players.find((player) => player.id === answer.authorId);
             const votes = Object.values(room.fake?.votes ?? {}).filter((id) => id === answer.id).length;
+            const foolPts = votes * 100;
             return (
-              <div key={answer.id} className="score-row">
-                <span>
-                  {answer.isTruth ? 'TRUTH' : `${author?.avatar ?? ''} ${author?.name ?? 'Unknown'}`} — {answer.text}
-                </span>
-                <strong>{votes}</strong>
+              <div key={answer.id} className="reveal-row">
+                <div className="spread">
+                  <strong>{answer.isTruth ? 'The real answer' : `${author?.avatar ?? ''} ${author?.name ?? 'Unknown'}`}</strong>
+                  <span className="muted">{votes === 1 ? '1 vote' : `${votes} votes`}</span>
+                </div>
+                <div>{answer.text}</div>
+                <div className="row">
+                  {answer.isTruth ? <span className="badge truth">TRUTH</span> : null}
+                  {!answer.isTruth && votes > 0 ? (
+                    <span className="badge fool">
+                      FOOLED {votes} {votes === 1 ? 'FRIEND' : 'FRIENDS'} (+{foolPts} pts)
+                    </span>
+                  ) : null}
+                </div>
               </div>
             );
           })}
           {room.phase === 'fake-reveal' && isHost ? (
             <button className="btn" data-testid="continue" onClick={() => session.act({ type: 'continue' })}>
-              Scoreboard
+              See scores
             </button>
           ) : null}
           {room.phase === 'fake-score' ? <ScorePhase room={room} deltas={room.fake.scoreDeltas} isHost={isHost} /> : null}
@@ -507,6 +602,7 @@ function PlayScreen(props: {
       {room.phase === 'hot-vote' && room.hot && (
         <VotePlayers
           title={room.hot.prompt}
+          hint="Secretly tap the friend who fits this prompt best."
           room={room}
           youId={youId}
           allowSelf
@@ -517,34 +613,35 @@ function PlayScreen(props: {
 
       {room.phase === 'hot-reveal' && room.hot && (
         <section className="card stack" data-testid="hot-reveal">
-          <div className="kicker">Hot Seat</div>
           <h2>
             {room.players.find((player) => player.id === room.hot?.winnerId)?.avatar}{' '}
             {room.players.find((player) => player.id === room.hot?.winnerId)?.name} is in the Hot Seat
           </h2>
+          <div className="banner">Guess ONE person who voted for you to earn +150 bonus pts. Voters stay hidden until then.</div>
           {room.players.map((player) => (
             <div key={player.id} className="score-row">
               <span>
                 {player.avatar} {player.name}
               </span>
               <strong>
-                {room.hot?.tally?.counts[player.id] ?? 0} · {room.hot?.tally?.percentages[player.id] ?? 0}%
+                {room.hot?.tally?.counts[player.id] ?? 0} votes · {room.hot?.tally?.percentages[player.id] ?? 0}%
               </strong>
             </div>
           ))}
-          <p className="muted">Voters stay hidden until the twist.</p>
           {isHost ? (
             <button className="btn" data-testid="continue" onClick={() => session.act({ type: 'continue' })}>
-              Hot Seat Twist
+              Start the bonus guess
             </button>
-          ) : null}
+          ) : (
+            <p className="muted">Waiting for the host…</p>
+          )}
         </section>
       )}
 
       {room.phase === 'hot-guess' && room.hot && (
         <section className="card stack">
-          <div className="kicker">Bonus guess</div>
-          <h2>Name one person who voted for you</h2>
+          <h2>Who voted for you?</h2>
+          <div className="banner">Guess ONE person who voted for you to earn +150 bonus pts.</div>
           {room.hot.winnerId === youId ? (
             room.players
               .filter((player) => player.id !== youId)
@@ -554,18 +651,18 @@ function PlayScreen(props: {
                 </button>
               ))
           ) : (
-            <p className="muted">The winner is guessing…</p>
+            <p className="muted">The Hot Seat winner is guessing…</p>
           )}
         </section>
       )}
 
       {room.phase === 'hot-score' && room.hot && (
         <section className="card stack">
-          <h2>{room.hot.guessCorrect ? 'Called it!' : 'Voters exposed'}</h2>
+          <h2>{room.hot.guessCorrect ? 'They guessed a voter!' : 'Now the voters are revealed'}</h2>
           {room.players.map((player) => (
             <div key={player.id} className="score-row">
               <span>
-                {player.avatar} {player.name} voted {room.players.find((item) => item.id === room.hot?.votes[player.id])?.name}
+                {player.avatar} {player.name} voted for {room.players.find((item) => item.id === room.hot?.votes[player.id])?.name}
               </span>
             </div>
           ))}
@@ -596,11 +693,7 @@ function PlayScreen(props: {
               <strong>{row.score}</strong>
             </div>
           ))}
-          <button
-            className="btn"
-            data-testid="copy-recap"
-            onClick={() => void navigator.clipboard.writeText(recapText(room.awards!, room.code))}
-          >
+          <button className="btn" data-testid="copy-recap" onClick={() => void navigator.clipboard.writeText(recapText(room.awards!, room.code))}>
             Copy Recap
           </button>
           {isHost ? (
@@ -611,7 +704,20 @@ function PlayScreen(props: {
         </section>
       )}
 
-      <div className="small muted center">{me ? `${me.avatar} ${me.name}` : 'Spectator'}</div>
+      {room.phase === 'lobby' ? (
+        <div className="dock">
+          <button className="linkish" data-testid="lobby-howto" onClick={props.onHowTo}>
+            How to Play
+          </button>
+          {isHost ? (
+            <button className="btn xl" data-testid="start-round" onClick={props.onStart}>
+              Start Game
+            </button>
+          ) : (
+            <div className="banner center">Waiting for the host to start the game…</div>
+          )}
+        </div>
+      ) : null}
     </>
   );
 }
@@ -620,26 +726,41 @@ function Lobby({
   room,
   isHost,
   qr,
-  onPass,
-  onGuidelines,
+  qrOpen,
+  setQrOpen,
+  onChangeGame,
+  onSettings,
 }: {
   room: PublicRoom;
   isHost: boolean;
   qr: string;
-  onPass: () => void;
-  onGuidelines: () => void;
+  qrOpen: boolean;
+  setQrOpen: (value: boolean) => void;
+  onChangeGame: () => void;
+  onSettings: () => void;
 }) {
   const link = joinUrl(room.code);
+  const game = HOW_TO[room.settings.game];
   return (
     <>
-      <section className="card stack">
-        <div className="kicker">Room code</div>
-        <div className="code" data-testid="room-code">
-          {room.code}
+      <section className="card stack" data-testid="lobby-clean">
+        <div className="invite">
+          {qr ? (
+            <button className="qr-mini" onClick={() => setQrOpen(!qrOpen)} aria-label="Show bigger QR code">
+              <img data-testid="qr-code" src={qr} alt={`QR code to join room ${room.code}`} />
+            </button>
+          ) : null}
+          <div>
+            <div className="kicker">Room code</div>
+            <div className="code" data-testid="room-code">
+              {room.code}
+            </div>
+            <p className="small muted">Friends scan the QR or type this code.</p>
+          </div>
         </div>
-        {qr ? (
+        {qrOpen && qr ? (
           <div className="qr-wrap">
-            <img data-testid="qr-code" src={qr} alt={`QR code to join room ${room.code}`} />
+            <img src={qr} alt="" />
           </div>
         ) : null}
         <div className="grid-2">
@@ -661,103 +782,53 @@ function Lobby({
       <section className="card stack">
         <div className="spread">
           <h3>Players</h3>
-          <span className="muted">{room.players.length}/12</span>
+          <span className="muted">{room.players.length} in room</span>
         </div>
-        <div className="player-list">
+        <div className="chips">
           {room.players.map((player) => (
-            <div key={player.id} className="player-pill">
-              <span>
-                {player.avatar} {player.name} {player.isHost ? '· Host' : ''} {player.isBot ? '· Bot' : ''}
-              </span>
-              {isHost && !player.isHost ? (
-                <button className="icon-btn" data-testid="kick" onClick={() => session.act({ type: 'kick', playerId: player.id })}>
-                  Kick
-                </button>
-              ) : null}
-            </div>
+            <PlayerChip key={player.id} player={player} canKick={isHost && !player.isHost} />
           ))}
+          {isHost ? (
+            <button className="player-chip" data-testid="add-bot" onClick={() => session.act({ type: 'addBot' })}>
+              + Add Bot
+            </button>
+          ) : null}
         </div>
-        {isHost ? (
-          <button className="btn secondary" data-testid="add-bot" onClick={() => session.act({ type: 'addBot' })}>
-            + Add Bot
-          </button>
-        ) : null}
       </section>
 
-      {isHost ? (
-        <section className="card stack">
-          <h3>Pick a game</h3>
-          {(Object.keys(GAME_META) as GameId[]).map((id) => (
-            <button
-              key={id}
-              className={`game-card ${room.settings.game === id ? 'on' : ''}`}
-              data-testid={`game-${id}`}
-              onClick={() => session.act({ type: 'setGame', game: id })}
-            >
-              <strong>{GAME_META[id].name}</strong>
-              <div className="muted small">{GAME_META[id].blurb}</div>
+      <section className="card stack game-hero">
+        <div className="kicker">Tonight’s game</div>
+        <h2>{game.title}</h2>
+        <p className="muted">{game.pitch}</p>
+        {isHost ? (
+          <div className="grid-2">
+            <button className="btn secondary" data-testid="change-game" onClick={onChangeGame}>
+              Change Game
             </button>
-          ))}
-          <h3>Packs</h3>
-          {allPacks(session.customPacks).map((pack) => {
-            const on = room.settings.packIds.includes(pack.id);
-            return (
-              <button
-                key={pack.id}
-                className={`game-card ${on ? 'on' : ''}`}
-                onClick={() => {
-                  const next = on ? room.settings.packIds.filter((id) => id !== pack.id) : [...room.settings.packIds, pack.id];
-                  session.act({ type: 'setPacks', packIds: next });
-                }}
-              >
-                <div className="spread">
-                  <strong>{pack.name}</strong>
-                  <span>
-                    {pack.adult ? <span className="badge adult">18+</span> : null}{' '}
-                    {pack.tier === 'host' ? <span className="badge host">Host Pass · Preview unlocked</span> : <span className="badge">Free</span>}
-                  </span>
-                </div>
-              </button>
-            );
-          })}
-          {room.settings.game === 'odd' ? (
-            <div className="stack">
-              <Toggle label="Decoy Word" on={room.settings.twists.decoy} onClick={() => session.act({ type: 'setTwists', twists: { decoy: !room.settings.twists.decoy } })} />
-              <Toggle
-                label="Double Imposter (6+)"
-                on={room.settings.twists.doubleImposter}
-                onClick={() => session.act({ type: 'setTwists', twists: { doubleImposter: !room.settings.twists.doubleImposter } })}
-              />
-              <Toggle label="Chaos Mode" on={room.settings.twists.chaos} onClick={() => session.act({ type: 'setTwists', twists: { chaos: !room.settings.twists.chaos } })} />
-              <Toggle
-                label="Text Clues"
-                on={room.settings.twists.textClues}
-                onClick={() => session.act({ type: 'setTwists', twists: { textClues: !room.settings.twists.textClues } })}
-              />
-            </div>
-          ) : null}
-          <Toggle
-            label="Family-Friendly Filter"
-            on={room.settings.familyFilter}
-            onClick={() => session.act({ type: 'setFilter', familyFilter: !room.settings.familyFilter })}
-          />
-          <button className="btn" data-testid="start-round" onClick={() => session.act({ type: 'startRound' })}>
-            Start Round
-          </button>
-          <button className="btn ghost" data-testid="end-night" onClick={() => session.act({ type: 'endNight' })}>
-            End Night · Awards
-          </button>
-          <button className="btn ghost" onClick={onPass}>
-            Host Pass Preview
-          </button>
-          <button className="btn ghost" onClick={onGuidelines}>
-            Community Guidelines
-          </button>
-        </section>
-      ) : (
-        <p className="muted center">Waiting for the host to start…</p>
-      )}
+            <button className="btn secondary" data-testid="settings-packs" onClick={onSettings}>
+              Settings
+            </button>
+          </div>
+        ) : null}
+      </section>
     </>
+  );
+}
+
+function PlayerChip({ player, canKick }: { player: Player; canKick: boolean }) {
+  return (
+    <div className="player-chip">
+      <span>
+        {player.avatar} {player.name}
+      </span>
+      {player.isHost ? <span className="badge host">HOST</span> : null}
+      {player.isBot ? <span className="badge">BOT</span> : null}
+      {canKick ? (
+        <button className="kick" data-testid="kick" onClick={() => session.act({ type: 'kick', playerId: player.id })} aria-label={`Kick ${player.name}`}>
+          ×
+        </button>
+      ) : null}
+    </div>
   );
 }
 
@@ -776,12 +847,17 @@ function CluePhase({
 }) {
   const currentId = room.odd?.clueOrder[room.odd.clueIndex];
   const current = room.players.find((player) => player.id === currentId);
+  const yourTurn = currentId === youId;
   return (
     <section className="card stack">
-      <div className="kicker">Clue phase · {room.odd?.category}</div>
-      <h2>{room.settings.twists.textClues ? 'One-word clues' : 'Say it out loud'}</h2>
+      <h2>{room.settings.twists.textClues ? 'Give a one-word clue' : 'Say your clue out loud'}</h2>
+      <div className="banner">
+        {room.settings.twists.textClues
+          ? 'Type a 1-word clue to prove you know the word — without giving it away to the fake.'
+          : 'Say a short clue out loud. Don’t say the secret word.'}
+      </div>
       <p>
-        Turn: {current?.avatar} {current?.name}
+        {yourTurn ? 'Your turn' : `Waiting for ${current?.name ?? 'the next player'}`}
       </p>
       {Object.entries(room.odd?.clues ?? {}).map(([id, clue]) => {
         const player = room.players.find((item) => item.id === id);
@@ -794,17 +870,17 @@ function CluePhase({
           </div>
         );
       })}
-      {room.settings.twists.textClues && currentId === youId ? (
+      {room.settings.twists.textClues && yourTurn ? (
         <>
           <input className="field" data-testid="clue-input" value={draft} onChange={(event) => setDraft(event.target.value)} placeholder="One word" />
           <button className="btn" data-testid="clue-submit" onClick={() => session.act({ type: 'submitClue', text: draft })}>
-            Drop clue
+            Send clue
           </button>
         </>
       ) : null}
       {!room.settings.twists.textClues && isHost ? (
         <button className="btn" data-testid="next-clue" onClick={() => session.act({ type: 'nextClue' })}>
-          Next speaker
+          Next player
         </button>
       ) : null}
     </section>
@@ -813,6 +889,7 @@ function CluePhase({
 
 function VotePlayers({
   title,
+  hint,
   room,
   youId,
   voted,
@@ -820,6 +897,7 @@ function VotePlayers({
   onVote,
 }: {
   title: string;
+  hint: string;
   room: PublicRoom;
   youId: string;
   voted: boolean;
@@ -828,8 +906,8 @@ function VotePlayers({
 }) {
   return (
     <section className="card stack">
-      <div className="kicker">Secret vote</div>
       <h2>{title}</h2>
+      <div className="banner">{hint}</div>
       {room.players
         .filter((player) => allowSelf || player.id !== youId)
         .map((player) => (
@@ -838,7 +916,7 @@ function VotePlayers({
             <strong>{player.name}</strong>
           </button>
         ))}
-      {voted ? <p className="muted">Vote locked.</p> : null}
+      {voted ? <p className="muted">Vote locked. Waiting for everyone else…</p> : null}
     </section>
   );
 }
@@ -856,8 +934,8 @@ function ScorePhase({
 }) {
   return (
     <section className="card stack" data-testid="scoreboard">
-      <div className="kicker">Scoreboard</div>
-      {extra ? <h2>{extra}</h2> : <h2>Round {room.round}</h2>}
+      <div className="kicker">Scores</div>
+      <h2>{extra ?? `Round ${room.round}`}</h2>
       {room.players
         .slice()
         .sort((a, b) => (room.scores[b.id] ?? 0) - (room.scores[a.id] ?? 0))
@@ -867,8 +945,7 @@ function ScorePhase({
               {player.avatar} {player.name}
             </span>
             <strong>
-              {room.scores[player.id] ?? 0}{' '}
-              <span className="muted">{deltas?.[player.id] ? `+${deltas[player.id]}` : ''}</span>
+              {room.scores[player.id] ?? 0} <span className="muted">{deltas?.[player.id] ? `+${deltas[player.id]}` : ''}</span>
             </strong>
           </div>
         ))}
@@ -878,7 +955,7 @@ function ScorePhase({
             Back to lobby
           </button>
           <button className="btn ghost" data-testid="end-night" onClick={() => session.act({ type: 'endNight' })}>
-            End Night · Awards
+            End night and show awards
           </button>
         </div>
       ) : (
@@ -888,15 +965,206 @@ function ScorePhase({
   );
 }
 
-function Toggle({ label, on, onClick }: { label: string; on: boolean; onClick: () => void }) {
+function HowToCard({ game, onDone }: { game: GameId; onDone: () => void }) {
+  const info = HOW_TO[game];
+  return (
+    <div className="modal-back">
+      <div className="card modal stack" data-testid="how-to-card">
+        <div className="kicker">How to Play</div>
+        <h2>{info.title}</h2>
+        <p className="muted">{info.pitch}</p>
+        {info.steps.map((step, index) => (
+          <div key={step} className="how-step">
+            <div className="how-num">{index + 1}</div>
+            <p>{step}</p>
+          </div>
+        ))}
+        <button className="btn" data-testid="howto-gotit" onClick={onDone}>
+          Got it — Let’s Play
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function GamePicker({
+  current,
+  isHost,
+  onPick,
+  onClose,
+}: {
+  current: GameId;
+  isHost: boolean;
+  onPick: (game: GameId) => void;
+  onClose: () => void;
+}) {
+  return (
+    <div className="modal-back" onClick={onClose}>
+      <div className="card modal stack" data-testid="game-picker" onClick={(event) => event.stopPropagation()}>
+        <h2>Pick a game</h2>
+        {(Object.keys(HOW_TO) as GameId[]).map((id) => (
+          <button key={id} className={`game-card ${current === id ? 'on' : ''}`} data-testid={`game-${id}`} disabled={!isHost} onClick={() => onPick(id)}>
+            <strong>{HOW_TO[id].title}</strong>
+            <p className="muted small">{HOW_TO[id].pitch}</p>
+            <ol className="small muted">
+              {HOW_TO[id].steps.map((step) => (
+                <li key={step}>{step}</li>
+              ))}
+            </ol>
+          </button>
+        ))}
+        <button className="btn ghost" onClick={onClose}>
+          Close
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function SettingsSheet({
+  room,
+  packs,
+  isHost,
+  onPass,
+  onGuidelines,
+  onCustom,
+  onClose,
+}: {
+  room: PublicRoom;
+  packs: Pack[];
+  isHost: boolean;
+  onPass: () => void;
+  onGuidelines: () => void;
+  onCustom: () => void;
+  onClose: () => void;
+}) {
+  return (
+    <div className="modal-back" onClick={onClose}>
+      <div className="card modal stack" data-testid="settings-sheet" onClick={(event) => event.stopPropagation()}>
+        <h2>Settings & Packs</h2>
+        <p className="muted">Choose the joke packs for this room. You can mix more than one.</p>
+        {packs.map((pack) => {
+          const on = room.settings.packIds.includes(pack.id);
+          return (
+            <button
+              key={pack.id}
+              className={`game-card ${on ? 'on' : ''}`}
+              disabled={!isHost}
+              onClick={() => {
+                const next = on ? room.settings.packIds.filter((id) => id !== pack.id) : [...room.settings.packIds, pack.id];
+                session.act({ type: 'setPacks', packIds: next });
+              }}
+            >
+              <div className="spread">
+                <strong>{pack.name}</strong>
+                <span>
+                  {pack.adult ? <span className="badge adult">18+</span> : null}{' '}
+                  {pack.tier === 'host' ? <span className="badge host">Preview unlocked</span> : <span className="badge">Free</span>}
+                </span>
+              </div>
+              <div className="small muted">{pack.blurb}</div>
+            </button>
+          );
+        })}
+        {room.settings.game === 'odd' ? (
+          <>
+            <Toggle
+              label="Decoy Word"
+              hint="The faker gets a similar word, so they may not realize they are the fake."
+              on={room.settings.twists.decoy}
+              onClick={() => session.act({ type: 'setTwists', twists: { decoy: !room.settings.twists.decoy } })}
+            />
+            <Toggle
+              label="Double Imposter"
+              hint="With 6 or more players, two people are faking it and do not know each other."
+              on={room.settings.twists.doubleImposter}
+              onClick={() => session.act({ type: 'setTwists', twists: { doubleImposter: !room.settings.twists.doubleImposter } })}
+            />
+            <Toggle
+              label="Chaos Mode"
+              hint="Sometimes nobody is faking it, and the whole room has the same word."
+              on={room.settings.twists.chaos}
+              onClick={() => session.act({ type: 'setTwists', twists: { chaos: !room.settings.twists.chaos } })}
+            />
+            <Toggle
+              label="Type clues on phones"
+              hint="On: everyone types a 1-word clue. Off: say clues out loud, then the host taps next."
+              on={room.settings.twists.textClues}
+              onClick={() => session.act({ type: 'setTwists', twists: { textClues: !room.settings.twists.textClues } })}
+            />
+          </>
+        ) : null}
+        <Toggle
+          label="Family-Friendly Filter"
+          hint="Cleans up swear words in nicknames, clues, and custom answers."
+          on={room.settings.familyFilter}
+          onClick={() => session.act({ type: 'setFilter', familyFilter: !room.settings.familyFilter })}
+        />
+        <button className="btn secondary" onClick={onCustom}>
+          Custom Packs
+        </button>
+        {isHost ? (
+          <button className="btn ghost" data-testid="end-night" onClick={() => session.act({ type: 'endNight' })}>
+            End night and show awards
+          </button>
+        ) : null}
+        <button className="btn ghost" onClick={onPass}>
+          Host Pass
+        </button>
+        <button className="btn ghost" onClick={onGuidelines}>
+          Community Guidelines
+        </button>
+        <button className="btn" onClick={onClose}>
+          Done
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function Toggle({ label, hint, on, onClick }: { label: string; hint: string; on: boolean; onClick: () => void }) {
   return (
     <div className="toggle">
-      <span>{label}</span>
+      <div>
+        <strong>{label}</strong>
+        <p className="small muted">{hint}</p>
+      </div>
       <button className={`switch ${on ? 'on' : ''}`} onClick={onClick} aria-pressed={on}>
         <i />
       </button>
     </div>
   );
+}
+
+function stepFor(room: PublicRoom): string | null {
+  switch (room.phase) {
+    case 'odd-reveal':
+      return 'Step 1 of 4 · Secret Word';
+    case 'odd-clue':
+      return 'Step 2 of 4 · Give a Clue';
+    case 'odd-vote':
+      return 'Step 3 of 4 · Vote';
+    case 'odd-reveal-imposter':
+    case 'odd-guess':
+    case 'odd-score':
+      return 'Step 4 of 4 · Reveal';
+    case 'fake-write':
+      return 'Step 1 of 3 · Write a Lie';
+    case 'fake-vote':
+      return 'Step 2 of 3 · Vote';
+    case 'fake-reveal':
+    case 'fake-score':
+      return 'Step 3 of 3 · Reveal';
+    case 'hot-vote':
+      return 'Step 1 of 3 · Secret Vote';
+    case 'hot-reveal':
+    case 'hot-guess':
+      return 'Step 2 of 3 · Hot Seat';
+    case 'hot-score':
+      return 'Step 3 of 3 · Reveal';
+    default:
+      return null;
+  }
 }
 
 function PacksScreen(props: {
@@ -930,7 +1198,12 @@ function PacksScreen(props: {
           </div>
         </div>
       ))}
-      <Toggle label="Family-Friendly Filter" on={props.familyFilter} onClick={() => props.setFamilyFilter(!props.familyFilter)} />
+      <Toggle
+        label="Family-Friendly Filter"
+        hint="Cleans up swear words in custom packs and nicknames."
+        on={props.familyFilter}
+        onClick={() => props.setFamilyFilter(!props.familyFilter)}
+      />
       <button className="btn" data-testid="new-pack" onClick={props.onNew}>
         Custom Pack Builder
       </button>
@@ -1052,8 +1325,7 @@ function Modals({ kind, onClose }: { kind: 'pass' | 'guidelines'; onClose: () =>
           <>
             <div className="kicker">Community Guidelines</div>
             <h2>Keep the room fun</h2>
-            <p>No harassment, hate, or sexual content involving minors. Hosts can kick players. Family-Friendly Filter sanitizes custom text. Report issues to the host or leave the room.</p>
-            <p className="muted">Apple Guideline 1.2: user-generated nicknames, clues, and custom packs are filtered when the family toggle is on, and hosts can remove players instantly.</p>
+            <p>No harassment, hate, or sexual content involving minors. Hosts can kick players. Family-Friendly Filter sanitizes custom text.</p>
           </>
         )}
         <button className="btn" onClick={onClose}>
