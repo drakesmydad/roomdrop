@@ -1,0 +1,13 @@
+node_modules
+dist
+.DS_Store
+*.local
+.vite
+coverage
+ios
+android
+.capacitor
+server/node_modules
+server/.wrangler
+playwright-report
+test-results
