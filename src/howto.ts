@@ -1,34 +1,77 @@
 import type { GameId } from './types';
+import { gameInfo } from './games/catalog';
 
-export const HOW_TO: Record<GameId, { title: string; pitch: string; steps: [string, string, string] }> = {
-  odd: {
-    title: 'Odd One Out',
-    pitch: 'Everyone gets a secret word — except one faker who is trying to blend in.',
-    steps: [
-      'Hold your card to see the secret word — one player is faking it.',
-      'Everyone gives a 1-word clue without making it too obvious.',
-      'Vote out the fake! If caught, they get 1 guess to steal the win.',
-    ],
-  },
-  fake: {
-    title: 'Fake It',
-    pitch: 'Write a lie that sounds true, then try to spot everyone else’s bluff.',
-    steps: [
-      'Read the weird prompt and type a fake answer that sounds real.',
-      'Pick which answer you think is the real one (or funniest).',
-      'Earn points every time a friend falls for your lie!',
-    ],
-  },
-  hot: {
-    title: 'Hot Seat',
-    pitch: 'Secretly vote for the friend who fits the prompt best.',
-    steps: [
-      'Secretly vote on which friend fits the prompt best.',
-      'The winner lands in the Hot Seat.',
-      'If they guess who voted for them, they steal bonus points!',
-    ],
-  },
+const STEPS: Record<GameId, [string, string, string]> = {
+  odd: [
+    'Hold your card to see the secret word — one player is faking it.',
+    'Everyone gives a 1-word clue without making it too obvious.',
+    'Vote out the fake! If caught, they get 1 guess to steal the win.',
+  ],
+  fake: [
+    'Read the weird prompt and type a fake answer that sounds real.',
+    'Pick which answer you think is the real one (or funniest).',
+    'Earn points every time a friend falls for your lie!',
+  ],
+  hot: [
+    'Secretly vote on which friend fits the prompt best.',
+    'The winner lands in the Hot Seat.',
+    'If they guess who voted for them, they steal bonus points!',
+  ],
+  spy: [
+    'Everyone sees the secret place and a role — except the spy.',
+    'Take turns asking questions. The spy tries to blend in.',
+    'Vote for the spy. The spy can also guess the location to steal the win.',
+  ],
+  sketch: [
+    'Draw the prompt on your phone. No letters.',
+    'The next player guesses, then someone draws that guess.',
+    'Watch the chains fall apart and vote for the funniest one.',
+  ],
+  dial: [
+    'One clue-giver sees a hidden spot on a spectrum.',
+    'They type a clue. Everyone else drags the dial to guess.',
+    'Closer guesses score more. A bullseye is within 5.',
+  ],
+  herd: [
+    'Everyone answers the same prompt.',
+    'Matching the most popular answer scores points.',
+    'If you are the only unique answer, you lose a few points.',
+  ],
+  guess: [
+    'Read the question and type your best number guess.',
+    'Then bet on whose guess you think is closest.',
+    'Closest guess scores 100. A correct bet scores 50.',
+  ],
+  truths: [
+    'Write two truths and one lie about yourself.',
+    'Each player’s three statements are shown in turn.',
+    'Spotting a lie scores 100. Fooling someone scores 50.',
+  ],
+  blitz: [
+    'A letter and five categories appear. You have 60 seconds.',
+    'Type answers that start with that letter.',
+    'Unique answers score. Matching someone else scores zero.',
+  ],
+  emoji: [
+    'One player turns a title into a short emoji clue.',
+    'Everyone else races to type the title.',
+    'Faster correct guesses score more.',
+  ],
+  rank: [
+    'The ranker secretly orders five items.',
+    'Everyone else drags the items to guess that order.',
+    'Each exact position scores 20 points.',
+  ],
+  night: [
+    'Hold to see your secret role: werewolf, seer, medic, or villager.',
+    'At night, wolves hunt, the seer checks, and the medic saves.',
+    'By day the village votes. Last side standing wins.',
+  ],
 };
+
+export const HOW_TO: Record<GameId, { title: string; pitch: string; steps: [string, string, string] }> = Object.fromEntries(
+  (Object.keys(STEPS) as GameId[]).map((id) => [id, { title: gameInfo(id).name, pitch: gameInfo(id).pitch, steps: STEPS[id] }]),
+) as Record<GameId, { title: string; pitch: string; steps: [string, string, string] }>;
 
 const KEY = 'roomdrop.howto';
 

@@ -379,6 +379,30 @@ textarea.field { min-height: 88px; padding: 12px 14px; resize: none; }
   align-items: center;
 }
 
+.sketch {
+  width: 100%;
+  max-width: 280px;
+  height: auto;
+  border-radius: 16px;
+  touch-action: none;
+  background: #101422;
+}
+.dial { width: 100%; min-height: 44px; }
+.emoji-grid {
+  display: grid;
+  grid-template-columns: repeat(8, 1fr);
+  gap: 4px;
+  max-height: 220px;
+  overflow: auto;
+}
+.emoji-key {
+  min-height: 36px;
+  border: 0;
+  background: #15192a;
+  border-radius: 8px;
+  font-size: 1.1rem;
+}
+
 @media (min-width: 720px) {
   .app { padding-top: 28px; }
 }

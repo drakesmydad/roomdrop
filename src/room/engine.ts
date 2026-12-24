@@ -18,7 +18,9 @@ import {
   scoreOddRound,
   tallyOddVotes,
 } from '../games/oddOneOut';
+import { gameInfo, isPremiumGame } from '../games/catalog';
 import { collectFake, collectHot, collectOdd, packsByIds } from '../packs';
+import { PremiumRuntime } from './premium';
 import { cleanName, sanitizeText } from '../profanity';
 import { pickOne, randomRng, shuffle, uid, type Rng } from '../rng';
 import type {
@@ -66,6 +68,7 @@ export class RoomEngine {
   private fakePrompt: FakePrompt | null = null;
   private fakeSubs: Record<string, string> = {};
   private oddReady = new Set<string>();
+  premium: PremiumRuntime;
 
   constructor(options: EngineOptions) {
     this.code = options.code;
@@ -88,16 +91,20 @@ export class RoomEngine {
       night: emptyNight(),
       usedPromptKeys: [],
     };
+    this.premium = new PremiumRuntime(this.rng, () => this.room.settings.familyFilter);
   }
 
   snapshot(): PublicRoom {
-    return structuredClone(this.room);
+    const snap = structuredClone(this.room);
+    if (this.premium.play) snap.play = structuredClone(this.premium.play);
+    return snap;
   }
 
   privateView(playerId: string): PrivateView {
     return {
       playerId,
       oddCard: this.assignment?.cards[playerId],
+      play: this.premium.privateView(playerId),
     };
   }
 
@@ -171,7 +178,11 @@ export class RoomEngine {
         this.room.odd = undefined;
         this.room.fake = undefined;
         this.room.hot = undefined;
+        this.room.play = undefined;
+        this.premium.play = null;
         return null;
+      case 'play':
+        return this.premium.apply(actorId, action.payload, this.room.players, this.room.hostId);
       default:
         return 'Unknown action';
     }
@@ -220,10 +231,17 @@ export class RoomEngine {
   }
 
   tickBots(): boolean {
-    let changed = false;
+    let changed = this.premium.tick(Date.now(), this.room.players);
+    if (changed && this.premium.play) this.room.play = this.premium.play;
     const bots = this.room.players.filter((player) => player.isBot);
     for (const bot of bots) {
       changed = this.actBot(bot) || changed;
+    }
+    if (this.premium.play) {
+      this.room.play = this.premium.play;
+      if (this.premium.play.scoreDeltas && this.room.phase === 'play' && /reveal|score/.test(this.premium.play.phase) && this.premium.play.phase.endsWith('score') === false) {
+        /* scores applied when host continues from reveal */
+      }
     }
     return changed;
   }
@@ -269,6 +287,11 @@ export class RoomEngine {
       this.submitHotGuess(bot.id, botHotGuess(this.room, bot.id, this.rng));
       return true;
     }
+    if (this.room.phase === 'play') {
+      const acted = this.premium.botAct(bot, this.room.players);
+      if (acted) this.room.play = this.premium.play ?? undefined;
+      return acted;
+    }
     return false;
   }
 
@@ -277,7 +300,8 @@ export class RoomEngine {
   }
 
   private startRound(): string | null {
-    if (this.room.players.length < 3) return 'Need at least 3 players — add bots!';
+    const min = gameInfo(this.room.settings.game).minPlayers;
+    if (this.room.players.length < min) return `Need at least ${min} players — add bots!`;
     const packs = packsByIds(this.room.settings.packIds, this.customPacks);
     this.room.round += 1;
     this.room.night.rounds += 1;
@@ -289,11 +313,20 @@ export class RoomEngine {
     this.room.odd = undefined;
     this.room.fake = undefined;
     this.room.hot = undefined;
+    this.room.play = undefined;
+    this.premium.play = null;
 
     const game = this.room.settings.game;
     if (game === 'odd') return this.startOdd(packs);
     if (game === 'fake') return this.startFake(packs);
-    return this.startHot(packs);
+    if (game === 'hot') return this.startHot(packs);
+    if (isPremiumGame(game)) {
+      const error = this.premium.start(game, this.room.players);
+      this.room.play = this.premium.play ?? undefined;
+      this.room.phase = 'play';
+      return error;
+    }
+    return 'Unknown game';
   }
 
   private startOdd(packs: Pack[]): string | null {
@@ -545,8 +578,28 @@ export class RoomEngine {
       this.room.phase = 'hot-guess';
       return;
     }
-    if (phase === 'odd-score' || phase === 'fake-score' || phase === 'hot-score' || phase === 'awards') {
+    if (phase === 'play') {
+      const play = this.premium.play;
+      if (!play) return;
+      if (play.phase === 'truths-reveal' || play.phase === 'sketch-reveal' || play.phase === 'blitz-review' || play.phase === 'night-day' || play.phase === 'spy-talk') {
+        this.premium.continue(this.room.players);
+        this.room.play = this.premium.play ?? undefined;
+        return;
+      }
+      if (play.scoreDeltas) {
+        for (const [id, amount] of Object.entries(play.scoreDeltas)) {
+          this.room.scores[id] = (this.room.scores[id] ?? 0) + amount;
+        }
+        play.scoreDeltas = undefined;
+      }
+      this.room.phase = 'score';
+      this.room.play = play;
+      return;
+    }
+    if (phase === 'odd-score' || phase === 'fake-score' || phase === 'hot-score' || phase === 'score' || phase === 'awards') {
       this.room.phase = 'lobby';
+      this.room.play = undefined;
+      this.premium.play = null;
     }
   }
 
@@ -561,7 +614,7 @@ export class RoomEngine {
 }
 
 export function minPlayersFor(game: GameId): number {
-  return game === 'odd' ? 3 : 3;
+  return gameInfo(game).minPlayers;
 }
 
 export function votersHiddenList(room: PublicRoom): string[] {

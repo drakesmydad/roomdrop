@@ -1,0 +1,637 @@
+import { useEffect, useRef, useState } from 'react';
+import { EMOJI_KEYS } from '../games/content';
+import { session } from '../session';
+import type { PlayPayload, PrivateView, PublicRoom, Stroke } from '../types';
+
+export function PremiumPlay({
+  room,
+  you,
+  youId,
+  isHost,
+  hold,
+  setHold,
+  seenCard,
+  setSeenCard,
+}: {
+  room: PublicRoom;
+  you: PrivateView | null;
+  youId: string;
+  isHost: boolean;
+  hold: boolean;
+  setHold: (value: boolean) => void;
+  seenCard: boolean;
+  setSeenCard: (value: boolean) => void;
+}) {
+  const play = room.play;
+  const [draft, setDraft] = useState('');
+  const [num, setNum] = useState('');
+  const [dial, setDial] = useState(50);
+  const [truths, setTruths] = useState(['', '', '']);
+  const [answers, setAnswers] = useState<Record<string, string>>({});
+  const [emojis, setEmojis] = useState<string[]>([]);
+  const [order, setOrder] = useState<string[]>([]);
+  const [strokes, setStrokes] = useState<Stroke[]>([]);
+  const [chainStep, setChainStep] = useState(0);
+
+  useEffect(() => {
+    setDraft('');
+    setNum('');
+    setEmojis([]);
+    setStrokes([]);
+    setTruths(['', '', '']);
+    setAnswers({});
+    setOrder(play?.rank?.items ?? []);
+    setChainStep(0);
+  }, [play?.phase, play?.sketch?.turn, play?.truths?.index]);
+
+  if (!play) return null;
+  const submitted = play.submittedIds.includes(youId);
+  const act = (payload: PlayPayload) => session.act({ type: 'play', payload });
+  const nameOf = (id?: string) => room.players.find((player) => player.id === id)?.name ?? 'Someone';
+
+  return (
+    <section className="card stack" data-testid={`game-${play.game}`}>
+      <h2>{titleFor(play.phase)}</h2>
+      <div className="banner">{play.instruction}</div>
+      {play.timerEndsAt ? <Timer endsAt={play.timerEndsAt} /> : null}
+
+      {play.game === 'spy' && play.spy ? (
+        <>
+          <HoldCard
+            hold={hold}
+            setHold={setHold}
+            setSeenCard={setSeenCard}
+            lines={
+              you?.play?.spy?.isSpy
+                ? ["YOU'RE THE SPY", 'Possible places:', ...(you.play.spy.locations ?? [])]
+                : [you?.play?.spy?.location ?? 'Secret place', `Role: ${you?.play?.spy?.role ?? ''}`]
+            }
+          />
+          {play.phase === 'spy-talk' ? (
+            <>
+              <p>
+                Asking: {nameOf(play.spy.askerId)} → {nameOf(play.spy.targetId)}
+              </p>
+              {play.spy.log.map((line, index) => (
+                <p key={index} className="small">
+                  {nameOf(line.from)}: {line.q} {line.a ? `→ ${line.a}` : ''}
+                </p>
+              ))}
+              {play.spy.askerId === youId ? (
+                <>
+                  <input className="field" data-testid="spy-ask" value={draft} onChange={(event) => setDraft(event.target.value)} placeholder="Ask a question" />
+                  <button className="btn" onClick={() => act({ kind: 'spyAsk', to: play.spy!.targetId!, text: draft })}>
+                    Ask
+                  </button>
+                </>
+              ) : null}
+              {play.spy.log.at(-1)?.to === youId && !play.spy.log.at(-1)?.a ? (
+                <>
+                  <input className="field" data-testid="spy-answer" value={draft} onChange={(event) => setDraft(event.target.value)} placeholder="Answer without saying the place" />
+                  <button className="btn" onClick={() => act({ kind: 'spyAnswer', text: draft })}>
+                    Answer
+                  </button>
+                </>
+              ) : null}
+              {you?.play?.spy?.isSpy ? (
+                <div className="stack">
+                  <p className="small muted">Spy steal: guess the location anytime.</p>
+                  {play.spy.locations.map((location) => (
+                    <button key={location} className="vote-btn" data-testid="spy-guess" onClick={() => act({ kind: 'spyGuess', location })}>
+                      {location}
+                    </button>
+                  ))}
+                </div>
+              ) : null}
+              {isHost ? (
+                <button className="btn secondary" data-testid="skip-timer" onClick={() => act({ kind: 'skipTimer' })}>
+                  Start the vote
+                </button>
+              ) : null}
+            </>
+          ) : null}
+          {play.phase === 'spy-vote' ? <VoteList room={room} youId={youId} voted={Boolean(play.spy.votes[youId])} onVote={(id) => act({ kind: 'vote', targetId: id })} /> : null}
+          {play.phase === 'spy-reveal' ? (
+            <div data-testid="premium-reveal">
+              <p>Spy: {nameOf(play.spy.spyId)}</p>
+              <p>Location: {play.spy.location}</p>
+            </div>
+          ) : null}
+        </>
+      ) : null}
+
+      {play.game === 'sketch' && play.sketch ? (
+        <>
+          {play.phase === 'sketch-draw' ? (
+            <>
+              <p>Draw: {you?.play?.sketch?.prompt ?? you?.play?.sketch?.guess ?? 'the last guess'}</p>
+              <SketchPad strokes={strokes} setStrokes={setStrokes} />
+              <button className="btn" data-testid="sketch-submit" disabled={submitted} onClick={() => act({ kind: 'draw', strokes })}>
+                Pass drawing
+              </button>
+            </>
+          ) : null}
+          {play.phase === 'sketch-guess' ? (
+            <>
+              <SketchPreview strokes={you?.play?.sketch?.strokes ?? []} />
+              <input className="field" data-testid="sketch-guess" value={draft} onChange={(event) => setDraft(event.target.value)} placeholder="What is this?" />
+              <button className="btn" disabled={submitted} onClick={() => act({ kind: 'text', text: draft })}>
+                Submit guess
+              </button>
+            </>
+          ) : null}
+          {play.phase === 'sketch-reveal' && play.sketch.chains ? (
+            <div data-testid="premium-reveal">
+              {play.sketch.chains.map((chain, index) => (
+                <div key={index} className="stack">
+                  <strong>Chain {index + 1}</strong>
+                  {chain.slice(0, chainStep + 1).map((step, stepIndex) => (
+                    <p key={stepIndex} className="small">
+                      {nameOf(step.playerId)} · {step.kind} {step.text ?? ''}
+                    </p>
+                  ))}
+                </div>
+              ))}
+              <button className="btn secondary" onClick={() => setChainStep((value) => value + 1)}>
+                Next step
+              </button>
+            </div>
+          ) : null}
+          {play.phase === 'sketch-vote'
+            ? room.players.map((player, index) => (
+                <button key={player.id} className="vote-btn" data-testid="vote-player" onClick={() => act({ kind: 'vote', targetId: player.id })}>
+                  Chain {index + 1} · started by {player.name}
+                </button>
+              ))
+            : null}
+        </>
+      ) : null}
+
+      {play.game === 'dial' && play.dial ? (
+        <>
+          <h3>
+            {play.dial.left} ↔ {play.dial.right}
+          </h3>
+          {play.phase === 'dial-clue' && play.dial.clueGiverId === youId ? (
+            <>
+              <p>Hidden target: {you?.play?.dial?.target}</p>
+              <input className="field" data-testid="dial-clue" value={draft} onChange={(event) => setDraft(event.target.value)} />
+              <button className="btn" onClick={() => act({ kind: 'text', text: draft })}>
+                Send clue
+              </button>
+            </>
+          ) : null}
+          {play.phase === 'dial-clue' && play.dial.clueGiverId !== youId ? <p>Waiting for {nameOf(play.dial.clueGiverId)}…</p> : null}
+          {play.phase === 'dial-guess' ? (
+            <>
+              <p>Clue: {play.dial.clue}</p>
+              {play.dial.clueGiverId !== youId ? (
+                <>
+                  <input className="dial" data-testid="dial-slider" type="range" min={0} max={100} value={dial} onChange={(event) => setDial(Number(event.target.value))} />
+                  <p className="center">{dial}</p>
+                  <button className="btn" disabled={submitted} onClick={() => act({ kind: 'dial', value: dial })}>
+                    Lock guess
+                  </button>
+                </>
+              ) : (
+                <p>Waiting for guesses…</p>
+              )}
+            </>
+          ) : null}
+          {play.phase === 'dial-reveal' ? (
+            <div data-testid="premium-reveal">
+              <p>Target was {play.dial.target}</p>
+              {Object.entries(play.dial.guesses).map(([id, value]) => (
+                <p key={id}>
+                  {nameOf(id)} guessed {value}
+                </p>
+              ))}
+            </div>
+          ) : null}
+        </>
+      ) : null}
+
+      {play.game === 'herd' && play.herd ? (
+        <>
+          <h3>{play.herd.prompt}</h3>
+          {play.phase === 'herd-write' ? (
+            <>
+              <input className="field" data-testid="herd-input" value={draft} onChange={(event) => setDraft(event.target.value)} />
+              <button className="btn" disabled={submitted} onClick={() => act({ kind: 'text', text: draft })}>
+                Submit answer
+              </button>
+            </>
+          ) : (
+            <div data-testid="premium-reveal">
+              {Object.entries(play.herd.answers).map(([id, text]) => (
+                <p key={id}>
+                  {nameOf(id)}: {text}
+                </p>
+              ))}
+            </div>
+          )}
+        </>
+      ) : null}
+
+      {play.game === 'guess' && play.guess ? (
+        <>
+          <h3>{play.guess.question}</h3>
+          <p className="small muted">{play.guess.rule}</p>
+          {play.phase === 'guess-write' ? (
+            <>
+              <input className="field" data-testid="guess-input" inputMode="numeric" value={num} onChange={(event) => setNum(event.target.value)} />
+              <button className="btn" disabled={submitted} onClick={() => act({ kind: 'number', value: Number(num) })}>
+                Submit guess
+              </button>
+            </>
+          ) : null}
+          {play.phase === 'guess-bet'
+            ? room.players.map((player) => (
+                <button key={player.id} className="vote-btn" data-testid="vote-player" onClick={() => act({ kind: 'vote', targetId: player.id })}>
+                  {player.name}: {play.guess!.guesses[player.id]}
+                </button>
+              ))
+            : null}
+          {play.phase === 'guess-reveal' ? (
+            <div data-testid="premium-reveal">
+              <p>Answer: {play.guess.answer}</p>
+              <p className="small muted">{play.guess.note}</p>
+            </div>
+          ) : null}
+        </>
+      ) : null}
+
+      {play.game === 'truths' && play.truths ? (
+        <>
+          {play.phase === 'truths-write' ? (
+            <>
+              <input className="field" data-testid="truth-1" placeholder="Truth 1" value={truths[0]} onChange={(event) => setTruths([event.target.value, truths[1]!, truths[2]!])} />
+              <input className="field" placeholder="Truth 2" value={truths[1]} onChange={(event) => setTruths([truths[0]!, event.target.value, truths[2]!])} />
+              <input className="field" placeholder="Lie" value={truths[2]} onChange={(event) => setTruths([truths[0]!, truths[1]!, event.target.value])} />
+              <button
+                className="btn"
+                data-testid="truth-submit"
+                disabled={submitted}
+                onClick={() => act({ kind: 'truths', truths: [truths[0]!, truths[1]!], lie: truths[2]! })}
+              >
+                Lock my three
+              </button>
+            </>
+          ) : null}
+          {play.phase === 'truths-vote' || play.phase === 'truths-reveal' ? (
+            <>
+              <p>{nameOf(play.truths.ownerId)} says:</p>
+              {(play.truths.cards ?? []).map((card, index) => (
+                <button
+                  key={card}
+                  className="vote-btn"
+                  data-testid="truth-card"
+                  disabled={play.phase !== 'truths-vote' || play.truths!.ownerId === youId}
+                  onClick={() => act({ kind: 'truthVote', index })}
+                >
+                  {card} {play.phase === 'truths-reveal' && play.truths!.lieIndex === index ? '· LIE' : ''}
+                </button>
+              ))}
+            </>
+          ) : null}
+        </>
+      ) : null}
+
+      {play.game === 'blitz' && play.blitz ? (
+        <>
+          <h3>Letter {play.blitz.letter}</h3>
+          {play.phase === 'blitz-write'
+            ? play.blitz.categories.map((category) => (
+                <input
+                  key={category}
+                  className="field"
+                  data-testid="blitz-input"
+                  placeholder={category}
+                  value={answers[category] ?? ''}
+                  onChange={(event) => setAnswers({ ...answers, [category]: event.target.value })}
+                />
+              ))
+            : null}
+          {play.phase === 'blitz-write' ? (
+            <button className="btn" data-testid="blitz-submit" disabled={submitted} onClick={() => act({ kind: 'answers', answers })}>
+              Submit answers
+            </button>
+          ) : null}
+          {play.phase === 'blitz-review' || play.phase === 'blitz-reveal' ? (
+            <div data-testid="premium-reveal">
+              {room.players.map((player) => (
+                <div key={player.id}>
+                  <strong>{player.name}</strong>
+                  {play.blitz!.categories.map((category) => (
+                    <button
+                      key={category}
+                      className="vote-btn"
+                      onClick={() => act({ kind: 'veto', playerId: player.id, category })}
+                    >
+                      {category}: {play.blitz!.answers[player.id]?.[category] || '—'} 👎
+                    </button>
+                  ))}
+                </div>
+              ))}
+            </div>
+          ) : null}
+          {isHost && play.phase === 'blitz-write' ? (
+            <button className="btn secondary" data-testid="skip-timer" onClick={() => act({ kind: 'skipTimer' })}>
+              Time’s up
+            </button>
+          ) : null}
+        </>
+      ) : null}
+
+      {play.game === 'emoji' && play.emoji ? (
+        <>
+          <p className="small muted">{play.emoji.category}</p>
+          {play.phase === 'emoji-clue' && play.emoji.clueGiverId === youId ? (
+            <>
+              <h3>{you?.play?.emoji?.title}</h3>
+              <p>{emojis.join(' ') || 'Tap up to 8 emojis'}</p>
+              <div className="emoji-grid">
+                {EMOJI_KEYS.map((emoji) => (
+                  <button key={emoji} className="emoji-key" onClick={() => setEmojis((prev) => (prev.length < 8 ? [...prev, emoji] : prev))}>
+                    {emoji}
+                  </button>
+                ))}
+              </div>
+              <button className="btn" data-testid="emoji-submit" onClick={() => act({ kind: 'emoji', emojis })}>
+                Send clue
+              </button>
+            </>
+          ) : null}
+          {play.phase === 'emoji-guess' ? (
+            <>
+              <h3>{play.emoji.emojis.join(' ')}</h3>
+              {play.emoji.clueGiverId !== youId ? (
+                <>
+                  <input className="field" data-testid="emoji-guess" value={draft} onChange={(event) => setDraft(event.target.value)} />
+                  <button className="btn" disabled={submitted} onClick={() => act({ kind: 'text', text: draft })}>
+                    Guess
+                  </button>
+                </>
+              ) : (
+                <p>Waiting for guesses…</p>
+              )}
+            </>
+          ) : null}
+          {play.phase === 'emoji-reveal' ? <p data-testid="premium-reveal">Title: {play.emoji.title}</p> : null}
+        </>
+      ) : null}
+
+      {play.game === 'rank' && play.rank ? (
+        <>
+          <h3>{play.rank.criterion}</h3>
+          {(play.phase === 'rank-set' && play.rank.rankerId === youId) || (play.phase === 'rank-guess' && play.rank.rankerId !== youId) ? (
+            <RankList order={order.length ? order : play.rank.items} setOrder={setOrder} />
+          ) : (
+            <p>Waiting…</p>
+          )}
+          {(play.phase === 'rank-set' && play.rank.rankerId === youId) || (play.phase === 'rank-guess' && play.rank.rankerId !== youId) ? (
+            <button className="btn" data-testid="rank-submit" onClick={() => act({ kind: 'rank', order: order.length ? order : play.rank!.items })}>
+              Lock ranking
+            </button>
+          ) : null}
+          {play.phase === 'rank-reveal' ? (
+            <ol data-testid="premium-reveal">
+              {(play.rank.secret ?? []).map((item) => (
+                <li key={item}>{item}</li>
+              ))}
+            </ol>
+          ) : null}
+        </>
+      ) : null}
+
+      {play.game === 'night' && play.night ? (
+        <>
+          {play.phase === 'night-reveal' ? (
+            <>
+              <HoldCard hold={hold} setHold={setHold} setSeenCard={setSeenCard} lines={[`Your role: ${you?.play?.night?.role ?? 'villager'}`, ...(you?.play?.night?.teammates.length ? ['Fellow wolves are in the room.'] : [])]} />
+              <button className="btn" data-testid="card-ready" disabled={!seenCard} onClick={() => act({ kind: 'dummy' })}>
+                Hide my role
+              </button>
+            </>
+          ) : null}
+          {play.phase === 'night-night' ? (
+            you?.play?.spectator ? (
+              <p>You are spectating.</p>
+            ) : you?.play?.night?.role === 'villager' ? (
+              <button className="btn" data-testid="night-dummy" onClick={() => act({ kind: 'dummy' })}>
+                Tap the moon
+              </button>
+            ) : (
+              play.night.alive
+                .filter((id) => id !== youId)
+                .map((id) => (
+                  <button key={id} className="vote-btn" data-testid="night-target" onClick={() => act({ kind: 'night', targetId: id })}>
+                    {nameOf(id)}
+                  </button>
+                ))
+            )
+          ) : null}
+          {play.phase === 'night-day' ? (
+            <>
+              <p>{play.night.announcement}</p>
+              {you?.play?.night?.seerResult ? <p>Seer check: {you.play.night.seerResult}</p> : null}
+              {isHost ? (
+                <button className="btn" data-testid="continue" onClick={() => session.act({ type: 'continue' })}>
+                  Start the vote
+                </button>
+              ) : null}
+            </>
+          ) : null}
+          {play.phase === 'night-vote' ? <VoteList room={room} youId={youId} voted={Boolean(play.night.votes[youId])} allow={play.night.alive} onVote={(id) => act({ kind: 'vote', targetId: id })} /> : null}
+          {play.phase === 'night-reveal-end' ? (
+            <div data-testid="premium-reveal">
+              <p>{play.night.announcement}</p>
+              <p>{play.night.winner === 'wolves' ? 'Werewolves win' : 'Village wins'}</p>
+            </div>
+          ) : null}
+        </>
+      ) : null}
+
+      {submitted && !/reveal|score|talk|night|day/.test(play.phase) ? <p className="muted">Locked in. Waiting for everyone else…</p> : null}
+      {isHost && (play.phase.endsWith('-reveal') || play.phase.endsWith('-score') || play.phase === 'blitz-review' || play.phase === 'truths-reveal' || play.phase === 'night-reveal-end') && play.phase !== 'night-reveal' ? (
+        <button className="btn" data-testid="continue" onClick={() => session.act({ type: 'continue' })}>
+          Continue
+        </button>
+      ) : null}
+    </section>
+  );
+}
+
+function titleFor(phase: string): string {
+  if (phase.includes('reveal')) return 'Reveal';
+  if (phase.includes('vote')) return 'Vote';
+  return 'Your turn';
+}
+
+function Timer({ endsAt }: { endsAt: number }) {
+  const [left, setLeft] = useState(Math.max(0, Math.ceil((endsAt - Date.now()) / 1000)));
+  useEffect(() => {
+    const id = window.setInterval(() => setLeft(Math.max(0, Math.ceil((endsAt - Date.now()) / 1000))), 250);
+    return () => window.clearInterval(id);
+  }, [endsAt]);
+  return <div className="badge">{left}s left</div>;
+}
+
+function HoldCard({
+  hold,
+  setHold,
+  setSeenCard,
+  lines,
+}: {
+  hold: boolean;
+  setHold: (value: boolean) => void;
+  setSeenCard: (value: boolean) => void;
+  lines: string[];
+}) {
+  return (
+    <div
+      className={`hold-card ${hold ? 'open' : ''}`}
+      data-testid="hold-reveal"
+      onPointerDown={() => {
+        setHold(true);
+        setSeenCard(true);
+      }}
+      onPointerUp={() => setHold(false)}
+      onPointerLeave={() => setHold(false)}
+    >
+      {hold ? (
+        <div>
+          {lines.map((line) => (
+            <p key={line}>{line}</p>
+          ))}
+        </div>
+      ) : (
+        <p>Hold to reveal</p>
+      )}
+    </div>
+  );
+}
+
+function VoteList({
+  room,
+  youId,
+  voted,
+  allow,
+  onVote,
+}: {
+  room: PublicRoom;
+  youId: string;
+  voted: boolean;
+  allow?: string[];
+  onVote: (id: string) => void;
+}) {
+  return (
+    <>
+      {room.players
+        .filter((player) => player.id !== youId && (!allow || allow.includes(player.id)))
+        .map((player) => (
+          <button key={player.id} className="vote-btn" data-testid="vote-player" disabled={voted} onClick={() => onVote(player.id)}>
+            {player.avatar} {player.name}
+          </button>
+        ))}
+    </>
+  );
+}
+
+function SketchPad({ strokes, setStrokes }: { strokes: Stroke[]; setStrokes: (strokes: Stroke[]) => void }) {
+  const ref = useRef<HTMLCanvasElement>(null);
+  const drawing = useRef(false);
+  const color = useRef('#ff5a6a');
+  useEffect(() => {
+    const canvas = ref.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    ctx.fillStyle = '#101422';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    for (const stroke of strokes) {
+      ctx.strokeStyle = stroke.color;
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      stroke.points.forEach(([x, y], index) => (index === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y)));
+      ctx.stroke();
+    }
+  }, [strokes]);
+  function pos(event: { currentTarget: HTMLCanvasElement; clientX: number; clientY: number }): [number, number] {
+    const rect = event.currentTarget.getBoundingClientRect();
+    return [event.clientX - rect.left, event.clientY - rect.top];
+  }
+  return (
+    <div className="stack">
+      <canvas
+        ref={ref}
+        className="sketch"
+        data-testid="sketch-canvas"
+        width={280}
+        height={220}
+        onPointerDown={(event) => {
+          drawing.current = true;
+          setStrokes([...strokes, { color: color.current, points: [pos(event)] }]);
+        }}
+        onPointerMove={(event) => {
+          if (!drawing.current) return;
+          const next = strokes.slice();
+          const last = next[next.length - 1];
+          if (!last) return;
+          last.points.push(pos(event));
+          setStrokes(next);
+        }}
+        onPointerUp={() => {
+          drawing.current = false;
+        }}
+      />
+      <div className="row">
+        {['#ff5a6a', '#ffc857', '#5dffb0'].map((item) => (
+          <button key={item} className="icon-btn" style={{ background: item }} onClick={() => { color.current = item; }}>
+            ●
+          </button>
+        ))}
+        <button className="icon-btn" onClick={() => setStrokes(strokes.slice(0, -1))}>
+          Undo
+        </button>
+        <button className="icon-btn" onClick={() => setStrokes([])}>
+          Clear
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function SketchPreview({ strokes }: { strokes: Stroke[] }) {
+  return <SketchPad strokes={strokes} setStrokes={() => undefined} />;
+}
+
+function RankList({ order, setOrder }: { order: string[]; setOrder: (order: string[]) => void }) {
+  return (
+    <div className="stack">
+      {order.map((item, index) => (
+        <div key={item} className="player-pill">
+          <span>
+            {index + 1}. {item}
+          </span>
+          <div className="row">
+            <button className="icon-btn" disabled={index === 0} onClick={() => {
+              const next = order.slice();
+              [next[index - 1], next[index]] = [next[index]!, next[index - 1]!];
+              setOrder(next);
+            }}>
+              ↑
+            </button>
+            <button className="icon-btn" disabled={index === order.length - 1} onClick={() => {
+              const next = order.slice();
+              [next[index + 1], next[index]] = [next[index]!, next[index + 1]!];
+              setOrder(next);
+            }}>
+              ↓
+            </button>
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}

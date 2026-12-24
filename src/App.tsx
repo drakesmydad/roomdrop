@@ -2,8 +2,10 @@ import { useEffect, useMemo, useState } from 'react';
 import QRCode from 'qrcode';
 import { haptic, setMuted, sfx } from './audio';
 import { recapText } from './awards';
+import { GAME_CATALOG, GAME_VIBES, gameInfo } from './games/catalog';
 import { pickLie } from './games/fakeIt';
 import { HOW_TO, loadSeenHowTo, markHowToSeen } from './howto';
+import { PremiumPlay } from './ui/PremiumPlay';
 import { bootstrapDiscord } from './net/discord';
 import { joinUrl } from './net/transport';
 import { AVATARS, allPacks, decodePack, emptyCustomPack, encodePack, sharePackUrl } from './packs';
@@ -14,11 +16,10 @@ import type { GameId, Pack, Player, PublicRoom } from './types';
 type Screen = 'home' | 'packs' | 'builder' | 'play';
 type Sheet = 'menu' | 'games' | 'settings' | 'howto' | 'pass' | 'guidelines' | null;
 
-const GAME_META: Record<GameId, { name: string; theme: string }> = {
-  odd: { name: 'Odd One Out', theme: 'theme-odd' },
-  fake: { name: 'Fake It', theme: 'theme-fake' },
-  hot: { name: 'Hot Seat', theme: 'theme-hot' },
-};
+const GAME_META = Object.fromEntries(GAME_CATALOG.map((game) => [game.id, { name: game.name, theme: game.theme }])) as Record<
+  GameId,
+  { name: string; theme: string }
+>;
 
 export default function App() {
   const persist0 = loadPersist();
@@ -146,6 +147,7 @@ export default function App() {
       <div className={`app with-dock ${theme}`} data-tick={tick}>
         <PlayScreen
           room={room}
+          you={you}
           youId={session.playerId}
           isHost={session.isHost}
           card={you?.oddCard}
@@ -169,6 +171,12 @@ export default function App() {
           onChangeGame={() => setSheet('games')}
           onSettings={() => setSheet('settings')}
           onStart={() => {
+            const min = gameInfo(room.settings.game).minPlayers;
+            if (room.players.length < min) {
+              session.error = `Need at least ${min} players for ${gameInfo(room.settings.game).name}. Add a bot!`;
+              session.act({ type: 'addBot' });
+              return;
+            }
             if (!seenHowTo[room.settings.game]) openHowTo(room.settings.game, true);
             else session.act({ type: 'startRound' });
           }}
@@ -347,6 +355,7 @@ export default function App() {
 
 function PlayScreen(props: {
   room: PublicRoom;
+  you: typeof session.you;
   youId: string;
   isHost: boolean;
   card?: { display: string; category: string; role: string; decoy: boolean };
@@ -410,6 +419,21 @@ function PlayScreen(props: {
           onSettings={props.onSettings}
         />
       )}
+
+      {(room.phase === 'play' || (room.phase === 'score' && room.play && !['odd', 'fake', 'hot'].includes(room.settings.game) && false)) && room.play ? (
+        <PremiumPlay
+          room={room}
+          you={props.you}
+          youId={youId}
+          isHost={isHost}
+          hold={props.hold}
+          setHold={props.setHold}
+          seenCard={props.seenCard}
+          setSeenCard={props.setSeenCard}
+        />
+      ) : null}
+
+      {room.phase === 'score' ? <ScorePhase room={room} isHost={isHost} extra="Round over" /> : null}
 
       {room.phase === 'odd-reveal' && (
         <section className="card stack">
@@ -710,9 +734,24 @@ function PlayScreen(props: {
             How to Play
           </button>
           {isHost ? (
-            <button className="btn xl" data-testid="start-round" onClick={props.onStart}>
-              Start Game
-            </button>
+            <>
+              {room.players.length < gameInfo(room.settings.game).minPlayers ? (
+                <div className="banner" data-testid="need-players">
+                  Need {gameInfo(room.settings.game).minPlayers} players for {gameInfo(room.settings.game).name}.
+                  <button className="btn secondary" data-testid="add-bot-start" onClick={() => session.act({ type: 'addBot' })}>
+                    + Add Bot
+                  </button>
+                </div>
+              ) : null}
+              <button
+                className="btn xl"
+                data-testid="start-round"
+                disabled={room.players.length < gameInfo(room.settings.game).minPlayers}
+                onClick={props.onStart}
+              >
+                Start Game
+              </button>
+            </>
           ) : (
             <div className="banner center">Waiting for the host to start the game…</div>
           )}
@@ -1002,16 +1041,24 @@ function GamePicker({
     <div className="modal-back" onClick={onClose}>
       <div className="card modal stack" data-testid="game-picker" onClick={(event) => event.stopPropagation()}>
         <h2>Pick a game</h2>
-        {(Object.keys(HOW_TO) as GameId[]).map((id) => (
-          <button key={id} className={`game-card ${current === id ? 'on' : ''}`} data-testid={`game-${id}`} disabled={!isHost} onClick={() => onPick(id)}>
-            <strong>{HOW_TO[id].title}</strong>
-            <p className="muted small">{HOW_TO[id].pitch}</p>
-            <ol className="small muted">
-              {HOW_TO[id].steps.map((step) => (
-                <li key={step}>{step}</li>
-              ))}
-            </ol>
-          </button>
+        {GAME_VIBES.map((vibe) => (
+          <div key={vibe} className="stack">
+            <div className="kicker">{vibe}</div>
+            {GAME_CATALOG.filter((game) => game.vibe === vibe).map((game) => (
+              <button key={game.id} className={`game-card ${current === game.id ? 'on' : ''}`} data-testid={`game-${game.id}`} disabled={!isHost} onClick={() => onPick(game.id)}>
+                <div className="spread">
+                  <strong>
+                    {game.icon} {game.name}
+                  </strong>
+                  <span className={`badge ${game.tier === 'host' ? 'host' : ''}`}>{game.tier === 'host' ? 'HOST PASS' : 'FREE'}</span>
+                </div>
+                <p className="muted small">{game.pitch}</p>
+                <p className="small muted">
+                  {game.minPlayers}–{game.maxPlayers} players · {game.minutes}
+                </p>
+              </button>
+            ))}
+          </div>
         ))}
         <button className="btn ghost" onClick={onClose}>
           Close
@@ -1137,6 +1184,7 @@ function Toggle({ label, hint, on, onClick }: { label: string; hint: string; on:
 }
 
 function stepFor(room: PublicRoom): string | null {
+  if (room.play?.step) return room.play.step;
   switch (room.phase) {
     case 'odd-reveal':
       return 'Step 1 of 4 · Secret Word';

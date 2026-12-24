@@ -1,0 +1,106 @@
+import { describe, expect, it } from 'vitest';
+import {
+  assignNightRoles,
+  assignSpy,
+  dialZone,
+  nightWinner,
+  scoreBlitz,
+  scoreDial,
+  scoreGuesstimate,
+  scoreHerd,
+  scoreNight,
+  scoreRank,
+  scoreSpyRound,
+} from '../src/games/premiumLogic';
+import { fuzzyMatch, normalizeAnswer } from '../src/games/normalize';
+import { BLITZ_CATEGORIES, DIAL_CARDS, EMOJI_TITLES, GUESS_QUESTIONS, HERD_PROMPTS, RANK_LISTS, SKETCH_PROMPTS, SPY_LOCATIONS } from '../src/games/content';
+import { mulberry32 } from '../src/rng';
+
+describe('premium games', () => {
+  it('assigns one spy and a shared location', () => {
+    const ids = ['a', 'b', 'c', 'd'];
+    const assigned = assignSpy(ids, SPY_LOCATIONS.map((item) => item.name), mulberry32(3));
+    expect(ids).toContain(assigned.spyId);
+    expect(assigned.location.length).toBeGreaterThan(2);
+    expect(assigned.roles[assigned.spyId]).toBe('Spy');
+  });
+
+  it('scores spy votes and location steals', () => {
+    const caught = scoreSpyRound(['a', 'b', 'c'], 'c', 'c', false, false);
+    expect(caught.a).toBe(100);
+    expect(caught.c).toBe(0);
+    const steal = scoreSpyRound(['a', 'b', 'c'], 'c', null, true, true);
+    expect(steal.c).toBe(200);
+  });
+
+  it('scores dial zones by closeness', () => {
+    expect(dialZone(50, 52).zone).toBe('bullseye');
+    expect(dialZone(50, 58).zone).toBe('close');
+    expect(dialZone(50, 68).zone).toBe('near');
+    expect(dialZone(10, 80).points).toBe(0);
+    const deltas = scoreDial(['a', 'b', 'c'], 'a', 50, { b: 50, c: 90 });
+    expect(deltas.b).toBe(100);
+    expect(deltas.a).toBeGreaterThan(0);
+  });
+
+  it('normalizes herd answers and applies pink cow', () => {
+    expect(normalizeAnswer('Eggs')).toBe(normalizeAnswer('egg'));
+    const result = scoreHerd({ a: 'Eggs', b: 'egg', c: 'toast' }, true);
+    expect(result.deltas.a).toBe(100);
+    expect(result.deltas.c).toBe(-25);
+  });
+
+  it('scores closest guesstimate and correct bets', () => {
+    const deltas = scoreGuesstimate(['a', 'b', 'c'], 10, { a: 10, b: 20, c: 14 }, { a: 'a', b: 'a', c: 'b' });
+    expect(deltas.a).toBe(150);
+    expect(deltas.b).toBe(50);
+    expect(deltas.c).toBe(0);
+  });
+
+  it('zeros duplicate blitz answers', () => {
+    const deltas = scoreBlitz(
+      ['a', 'b'],
+      { a: { Fruit: 'Apple' }, b: { Fruit: 'apple' } },
+      {},
+    );
+    expect(deltas.a).toBe(0);
+    expect(deltas.b).toBe(0);
+    const unique = scoreBlitz(['a', 'b'], { a: { Fruit: 'Apple' }, b: { Fruit: 'Banana' } }, {});
+    expect(unique.a).toBe(100);
+  });
+
+  it('fuzzy matches emoji guesses', () => {
+    expect(fuzzyMatch('lion king', 'The Lion King')).toBe(true);
+    expect(fuzzyMatch('finding nemo', 'Finding Nemo')).toBe(true);
+    expect(fuzzyMatch('banana', 'Frozen')).toBe(false);
+  });
+
+  it('scores exact rank positions', () => {
+    expect(scoreRank(['a', 'b', 'c'], ['a', 'c', 'b'])).toBe(20);
+    expect(scoreRank(['a', 'b', 'c'], ['a', 'b', 'c'])).toBe(60);
+  });
+
+  it('assigns night roles and detects winners', () => {
+    const roles = assignNightRoles(['a', 'b', 'c', 'd', 'e'], mulberry32(8));
+    expect(Object.values(roles).filter((role) => role === 'wolf')).toHaveLength(1);
+    expect(Object.values(roles)).toContain('seer');
+    expect(Object.values(roles)).toContain('medic');
+    expect(nightWinner(['a', 'b', 'c'], { a: 'wolf', b: 'villager', c: 'villager' })).toBeNull();
+    expect(nightWinner(['b', 'c'], { a: 'wolf', b: 'villager', c: 'seer' })).toBe('village');
+    expect(nightWinner(['a', 'b'], { a: 'wolf', b: 'villager', c: 'seer' })).toBe('wolves');
+    const deltas = scoreNight(['a', 'b'], { a: 'wolf', b: 'villager' }, 'village');
+    expect(deltas.b).toBe(150);
+    expect(deltas.a).toBe(0);
+  });
+
+  it('ships enough original content', () => {
+    expect(SPY_LOCATIONS.length).toBeGreaterThanOrEqual(25);
+    expect(SKETCH_PROMPTS.length).toBeGreaterThanOrEqual(20);
+    expect(DIAL_CARDS.length).toBeGreaterThanOrEqual(30);
+    expect(HERD_PROMPTS.length).toBeGreaterThanOrEqual(30);
+    expect(GUESS_QUESTIONS.length).toBeGreaterThanOrEqual(25);
+    expect(BLITZ_CATEGORIES.length).toBeGreaterThanOrEqual(40);
+    expect(EMOJI_TITLES.length).toBeGreaterThanOrEqual(40);
+    expect(RANK_LISTS.length).toBeGreaterThanOrEqual(25);
+  });
+});

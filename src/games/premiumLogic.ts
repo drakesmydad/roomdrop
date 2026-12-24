@@ -1,0 +1,242 @@
+import { closeEnough, fuzzyMatch, normalizeAnswer } from './normalize';
+
+export function assignSpy(playerIds: string[], locations: string[], rng: () => number): {
+  spyId: string;
+  location: string;
+  roles: Record<string, string>;
+} {
+  const spyId = playerIds[Math.floor(rng() * playerIds.length)] ?? playerIds[0]!;
+  const location = locations[Math.floor(rng() * locations.length)] ?? locations[0]!;
+  const roles: Record<string, string> = {};
+  const jobs = ['Guest', 'Regular', 'Staff', 'Local', 'Tourist', 'Manager'];
+  for (const id of playerIds) {
+    roles[id] = id === spyId ? 'Spy' : (jobs[Math.floor(rng() * jobs.length)] ?? 'Guest');
+  }
+  return { spyId, location, roles };
+}
+
+export function scoreSpyRound(playerIds: string[], spyId: string, votedOut: string | null, spyGuessedLocation: boolean, spyGuessCorrect: boolean): Record<string, number> {
+  const deltas: Record<string, number> = {};
+  for (const id of playerIds) deltas[id] = 0;
+  if (spyGuessedLocation) {
+    deltas[spyId] = spyGuessCorrect ? 200 : 0;
+    if (!spyGuessCorrect) {
+      for (const id of playerIds) if (id !== spyId) deltas[id] = 100;
+    }
+    return deltas;
+  }
+  if (votedOut === spyId) {
+    for (const id of playerIds) if (id !== spyId) deltas[id] = 100;
+  } else {
+    deltas[spyId] = 200;
+  }
+  return deltas;
+}
+
+export function dialZone(guess: number, target: number): { zone: 'bullseye' | 'close' | 'near' | 'miss'; points: number } {
+  const dist = Math.abs(guess - target);
+  if (dist <= 5) return { zone: 'bullseye', points: 4 };
+  if (dist <= 10) return { zone: 'close', points: 3 };
+  if (dist <= 20) return { zone: 'near', points: 2 };
+  return { zone: 'miss', points: 0 };
+}
+
+export function scoreDial(playerIds: string[], clueGiverId: string, target: number, guesses: Record<string, number>): Record<string, number> {
+  const deltas: Record<string, number> = {};
+  for (const id of playerIds) deltas[id] = 0;
+  let total = 0;
+  for (const [id, guess] of Object.entries(guesses)) {
+    if (id === clueGiverId) continue;
+    const points = dialZone(guess, target).points * 25;
+    deltas[id] = points;
+    total += points;
+  }
+  deltas[clueGiverId] = Math.round(total / 2);
+  return deltas;
+}
+
+export function scoreHerd(
+  answers: Record<string, string>,
+  pinkCow: boolean,
+): { deltas: Record<string, number>; groups: Record<string, string[]>; winnerKey: string | null } {
+  const groups: Record<string, string[]> = {};
+  for (const [id, raw] of Object.entries(answers)) {
+    const key = normalizeAnswer(raw) || `unique:${id}`;
+    let matched = Object.keys(groups).find((existing) => closeEnough(existing, key));
+    if (!matched) matched = key;
+    groups[matched] = [...(groups[matched] ?? []), id];
+  }
+  let winnerKey: string | null = null;
+  let best = 0;
+  for (const [key, ids] of Object.entries(groups)) {
+    if (ids.length > best) {
+      best = ids.length;
+      winnerKey = key;
+    }
+  }
+  const deltas: Record<string, number> = {};
+  for (const [id] of Object.entries(answers)) deltas[id] = 0;
+  if (winnerKey && best > 1) {
+    for (const id of groups[winnerKey] ?? []) deltas[id] = 100;
+  }
+  if (pinkCow) {
+    for (const ids of Object.values(groups)) {
+      if (ids.length === 1) deltas[ids[0]!] = (deltas[ids[0]!] ?? 0) - 25;
+    }
+  }
+  return { deltas, groups, winnerKey };
+}
+
+export function closestGuess(answer: number, guesses: Record<string, number>): string[] {
+  let best = Number.POSITIVE_INFINITY;
+  const winners: string[] = [];
+  for (const [id, value] of Object.entries(guesses)) {
+    const dist = Math.abs(value - answer);
+    if (dist < best) {
+      best = dist;
+      winners.length = 0;
+      winners.push(id);
+    } else if (dist === best) winners.push(id);
+  }
+  return winners;
+}
+
+export function scoreGuesstimate(
+  playerIds: string[],
+  answer: number,
+  guesses: Record<string, number>,
+  bets: Record<string, string>,
+): Record<string, number> {
+  const deltas: Record<string, number> = {};
+  for (const id of playerIds) deltas[id] = 0;
+  const winners = closestGuess(answer, guesses);
+  for (const id of winners) deltas[id] = (deltas[id] ?? 0) + 100;
+  for (const [bettor, target] of Object.entries(bets)) {
+    if (winners.includes(target)) deltas[bettor] = (deltas[bettor] ?? 0) + 50;
+  }
+  return deltas;
+}
+
+export function scoreTruths(
+  playerIds: string[],
+  ownerId: string,
+  lieIndex: number,
+  votes: Record<string, number>,
+): Record<string, number> {
+  const deltas: Record<string, number> = {};
+  for (const id of playerIds) deltas[id] = 0;
+  for (const [voter, pick] of Object.entries(votes)) {
+    if (voter === ownerId) continue;
+    if (pick === lieIndex) deltas[voter] = (deltas[voter] ?? 0) + 100;
+    else deltas[ownerId] = (deltas[ownerId] ?? 0) + 50;
+  }
+  return deltas;
+}
+
+export function scoreBlitz(
+  playerIds: string[],
+  answers: Record<string, Record<string, string>>,
+  vetoed: Record<string, string[]>,
+): Record<string, number> {
+  const deltas: Record<string, number> = {};
+  for (const id of playerIds) deltas[id] = 0;
+  const categories = new Set(Object.values(answers).flatMap((row) => Object.keys(row)));
+  for (const category of categories) {
+    const seen: Record<string, string[]> = {};
+    for (const id of playerIds) {
+      const raw = answers[id]?.[category] ?? '';
+      const key = normalizeAnswer(raw);
+      if (!key) continue;
+      if ((vetoed[id] ?? []).includes(category)) continue;
+      seen[key] = [...(seen[key] ?? []), id];
+    }
+    for (const ids of Object.values(seen)) {
+      if (ids.length === 1) deltas[ids[0]!] = (deltas[ids[0]!] ?? 0) + 100;
+    }
+  }
+  return deltas;
+}
+
+export function scoreEmoji(
+  playerIds: string[],
+  clueGiverId: string,
+  title: string,
+  guesses: Record<string, { text: string; at: number }>,
+  startedAt: number,
+): Record<string, number> {
+  const deltas: Record<string, number> = {};
+  for (const id of playerIds) deltas[id] = 0;
+  const correct = Object.entries(guesses)
+    .filter(([, guess]) => fuzzyMatch(guess.text, title))
+    .sort((a, b) => a[1].at - b[1].at);
+  correct.forEach(([id, guess], index) => {
+    const elapsed = Math.max(0, guess.at - startedAt);
+    const speed = Math.max(40, 150 - Math.floor(elapsed / 400));
+    deltas[id] = index === 0 ? speed + 50 : speed;
+    deltas[clueGiverId] = (deltas[clueGiverId] ?? 0) + 40;
+  });
+  return deltas;
+}
+
+export function scoreRank(secret: string[], guess: string[]): number {
+  let points = 0;
+  for (let i = 0; i < secret.length; i += 1) {
+    if (secret[i] === guess[i]) points += 20;
+  }
+  return points;
+}
+
+export function scoreRankRound(playerIds: string[], rankerId: string, secret: string[], guesses: Record<string, string[]>): Record<string, number> {
+  const deltas: Record<string, number> = {};
+  for (const id of playerIds) deltas[id] = 0;
+  let total = 0;
+  for (const [id, order] of Object.entries(guesses)) {
+    if (id === rankerId) continue;
+    const points = scoreRank(secret, order);
+    deltas[id] = points;
+    total += points;
+  }
+  deltas[rankerId] = Math.round(total / 2);
+  return deltas;
+}
+
+export type NightRole = 'wolf' | 'seer' | 'medic' | 'villager';
+
+export function assignNightRoles(playerIds: string[], rng: () => number): Record<string, NightRole> {
+  const shuffled = [...playerIds].sort(() => rng() - 0.5);
+  const wolfCount = playerIds.length >= 8 ? 2 : 1;
+  const roles: Record<string, NightRole> = {};
+  shuffled.forEach((id, index) => {
+    if (index < wolfCount) roles[id] = 'wolf';
+    else if (index === wolfCount) roles[id] = 'seer';
+    else if (index === wolfCount + 1) roles[id] = 'medic';
+    else roles[id] = 'villager';
+  });
+  return roles;
+}
+
+export function nightWinner(alive: string[], roles: Record<string, NightRole>): 'wolves' | 'village' | null {
+  const wolves = alive.filter((id) => roles[id] === 'wolf').length;
+  const others = alive.length - wolves;
+  if (wolves === 0) return 'village';
+  if (wolves >= others) return 'wolves';
+  return null;
+}
+
+export function scoreNight(playerIds: string[], roles: Record<string, NightRole>, winner: 'wolves' | 'village'): Record<string, number> {
+  const deltas: Record<string, number> = {};
+  for (const id of playerIds) {
+    const wolf = roles[id] === 'wolf';
+    deltas[id] = winner === 'wolves' ? (wolf ? 200 : 0) : wolf ? 0 : 150;
+  }
+  return deltas;
+}
+
+export function majorityVote(votes: Record<string, string>, playerIds: string[]): string | null {
+  const counts: Record<string, number> = {};
+  for (const id of playerIds) counts[id] = 0;
+  for (const target of Object.values(votes)) counts[target] = (counts[target] ?? 0) + 1;
+  const max = Math.max(0, ...Object.values(counts));
+  const tied = playerIds.filter((id) => (counts[id] ?? 0) === max && max > 0);
+  return tied[0] ?? null;
+}

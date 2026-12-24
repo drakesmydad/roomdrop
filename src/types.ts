@@ -1,4 +1,17 @@
-export type GameId = 'odd' | 'fake' | 'hot';
+export type GameId =
+  | 'odd'
+  | 'fake'
+  | 'hot'
+  | 'spy'
+  | 'sketch'
+  | 'dial'
+  | 'herd'
+  | 'guess'
+  | 'truths'
+  | 'blitz'
+  | 'emoji'
+  | 'rank'
+  | 'night';
 
 export type PackTier = 'free' | 'host';
 
@@ -113,6 +126,8 @@ export type Phase =
   | 'hot-reveal'
   | 'hot-guess'
   | 'hot-score'
+  | 'play'
+  | 'score'
   | 'awards';
 
 export interface RoomSettings {
@@ -141,8 +156,102 @@ export interface PublicRoom {
   odd?: OddPublic;
   fake?: FakePublic;
   hot?: HotPublic;
+  play?: PlayPublic;
   awards?: AwardsCard;
   notice?: string;
+}
+
+export interface Stroke {
+  color: string;
+  points: Array<[number, number]>;
+}
+
+export interface PlayPublic {
+  game: GameId;
+  phase: string;
+  step: string;
+  instruction: string;
+  timerEndsAt?: number;
+  submittedIds: string[];
+  scoreDeltas?: Record<string, number>;
+  spy?: {
+    locations: string[];
+    askerId?: string;
+    targetId?: string;
+    log: Array<{ from: string; to: string; q: string; a?: string }>;
+    votes: Record<string, string>;
+    spyId?: string;
+    location?: string;
+    spyGuess?: string;
+  };
+  sketch?: {
+    turn: number;
+    maxTurns: number;
+    promptFor: Record<string, string>;
+    mode: 'draw' | 'guess';
+    chains?: Array<Array<{ playerId: string; kind: 'prompt' | 'draw' | 'guess'; text?: string; strokes?: Stroke[] }>>;
+    votes: Record<string, string>;
+  };
+  dial?: {
+    left: string;
+    right: string;
+    clueGiverId: string;
+    clue?: string;
+    guesses: Record<string, number>;
+    target?: number;
+  };
+  herd?: {
+    prompt: string;
+    answers: Record<string, string>;
+    groups?: Record<string, string[]>;
+    pinkCow: boolean;
+  };
+  guess?: {
+    question: string;
+    note?: string;
+    answer?: number;
+    guesses: Record<string, number>;
+    bets: Record<string, string>;
+    rule: string;
+  };
+  truths?: {
+    order: string[];
+    index: number;
+    ownerId?: string;
+    cards?: string[];
+    votes: Record<string, number>;
+    lieIndex?: number;
+  };
+  blitz?: {
+    letter: string;
+    categories: string[];
+    answers: Record<string, Record<string, string>>;
+    vetoes: Record<string, string[]>;
+  };
+  emoji?: {
+    category: string;
+    clueGiverId: string;
+    emojis: string[];
+    title?: string;
+    guesses: Record<string, string>;
+    solvedIds: string[];
+  };
+  rank?: {
+    criterion: string;
+    items: string[];
+    rankerId: string;
+    secret?: string[];
+    guesses: Record<string, string[]>;
+  };
+  night?: {
+    day: number;
+    alive: string[];
+    dead: string[];
+    votes: Record<string, string>;
+    announcement?: string;
+    winner?: 'wolves' | 'village';
+    actedIds: string[];
+  };
 }
 
 export interface OddPublic {
@@ -211,6 +320,16 @@ export interface AwardWinner {
 export interface PrivateView {
   playerId: string;
   oddCard?: OddRoleCard;
+  play?: {
+    spy?: { isSpy: boolean; location?: string; role: string; locations: string[] };
+    sketch?: { prompt?: string; strokes?: Stroke[]; guess?: string };
+    dial?: { target?: number };
+    truths?: { cards: string[]; lieIndex: number };
+    emoji?: { title?: string };
+    rank?: { items: string[] };
+    night?: { role: string; teammates: string[]; seerResult?: string };
+    spectator?: boolean;
+  };
 }
 
 export interface ClientMessage {
@@ -239,7 +358,28 @@ export type RoomAction =
   | { type: 'submitHotGuess'; targetId: string }
   | { type: 'continue' }
   | { type: 'endNight' }
-  | { type: 'backToLobby' };
+  | { type: 'backToLobby' }
+  | { type: 'play'; payload: PlayPayload };
+
+export type PlayPayload =
+  | { kind: 'text'; text: string }
+  | { kind: 'number'; value: number }
+  | { kind: 'dial'; value: number }
+  | { kind: 'rank'; order: string[] }
+  | { kind: 'draw'; strokes: Stroke[] }
+  | { kind: 'emoji'; emojis: string[] }
+  | { kind: 'vote'; targetId: string }
+  | { kind: 'choice'; value: string }
+  | { kind: 'truths'; truths: [string, string]; lie: string }
+  | { kind: 'answers'; answers: Record<string, string> }
+  | { kind: 'spyAsk'; to: string; text: string }
+  | { kind: 'spyAnswer'; text: string }
+  | { kind: 'spyGuess'; location: string }
+  | { kind: 'night'; targetId: string }
+  | { kind: 'dummy' }
+  | { kind: 'veto'; playerId: string; category: string }
+  | { kind: 'skipTimer' }
+  | { kind: 'truthVote'; index: number };
 
 export interface HostMessage {
   type: 'welcome' | 'state' | 'error' | 'kicked';
