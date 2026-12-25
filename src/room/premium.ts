@@ -27,6 +27,7 @@ import {
   type NightRole,
 } from '../games/premiumLogic';
 import { fuzzyMatch } from '../games/normalize';
+import { TurnRotation } from '../games/rotation';
 import { pickOne, shuffle, type Rng } from '../rng';
 import { sanitizeText } from '../profanity';
 import type { GameId, PlayPayload, PlayPublic, Player, PrivateView, Stroke } from '../types';
@@ -50,6 +51,11 @@ interface Secrets {
 export class PremiumRuntime {
   play: PlayPublic | null = null;
   secrets: Secrets = {};
+  private turns = {
+    rank: new TurnRotation(),
+    dial: new TurnRotation(),
+    emoji: new TurnRotation(),
+  };
 
   constructor(
     private rng: Rng,
@@ -357,7 +363,7 @@ export class PremiumRuntime {
 
   private startDial(ids: string[]): string | null {
     const card = pickOne(DIAL_CARDS, this.rng);
-    const clueGiverId = pickOne(ids, this.rng);
+    const clueGiverId = this.turns.dial.next(ids, this.rng);
     this.secrets.dialTarget = Math.floor(this.rng() * 101);
     this.play = {
       game: 'dial',
@@ -598,7 +604,7 @@ export class PremiumRuntime {
       step: 'Step 1 of 3 · Make a clue',
       instruction: 'The clue-giver builds an emoji clue. Everyone else waits.',
       submittedIds: [],
-      emoji: { category: item.cat, clueGiverId: pickOne(ids, this.rng), emojis: [], guesses: {}, solvedIds: [] },
+      emoji: { category: item.cat, clueGiverId: this.turns.emoji.next(ids, this.rng), emojis: [], guesses: {}, solvedIds: [] },
     };
     return null;
   }
@@ -647,7 +653,7 @@ export class PremiumRuntime {
       step: 'Step 1 of 3 · Rank secretly',
       instruction: 'The ranker drags the items into their secret order.',
       submittedIds: [],
-      rank: { criterion: list.criterion, items: list.items, rankerId: pickOne(ids, this.rng), guesses: {} },
+      rank: { criterion: list.criterion, items: list.items, rankerId: this.turns.rank.next(ids, this.rng), guesses: {} },
     };
     return null;
   }
