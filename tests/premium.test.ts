@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
+  RANK_POSITION_POINTS,
   assignNightRoles,
   assignSpy,
   dialZone,
   nightWinner,
+  rankMarks,
   scoreBlitz,
   scoreDial,
   scoreGuesstimate,
@@ -78,6 +80,15 @@ describe('premium games', () => {
   it('scores exact rank positions', () => {
     expect(scoreRank(['a', 'b', 'c'], ['a', 'c', 'b'])).toBe(20);
     expect(scoreRank(['a', 'b', 'c'], ['a', 'b', 'c'])).toBe(60);
+  });
+
+  it('marks each rank position and matches the score', () => {
+    const secret = ['Pepperoni', 'Mushroom', 'Pineapple', 'Sausage', 'Olive'];
+    const guess = ['Pepperoni', 'Olive', 'Pineapple', 'Mushroom', 'Sausage'];
+    const marks = rankMarks(secret, guess);
+    expect(marks).toEqual([true, false, true, false, false]);
+    expect(scoreRank(secret, guess)).toBe(marks.filter(Boolean).length * RANK_POSITION_POINTS);
+    expect(scoreRank(secret, guess)).toBe(40);
   });
 
   it('assigns night roles and detects winners', () => {

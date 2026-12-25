@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { EMOJI_KEYS } from '../games/content';
+import { RANK_POSITION_POINTS, rankMarks, scoreRank } from '../games/premiumLogic';
 import { session } from '../session';
 import type { PlayPayload, PrivateView, PublicRoom, Stroke } from '../types';
 
@@ -383,23 +384,26 @@ export function PremiumPlay({
 
       {play.game === 'rank' && play.rank ? (
         <>
-          <h3>{play.rank.criterion}</h3>
+          {play.phase !== 'rank-reveal' ? <h3>{play.rank.criterion}</h3> : null}
           {(play.phase === 'rank-set' && play.rank.rankerId === youId) || (play.phase === 'rank-guess' && play.rank.rankerId !== youId) ? (
             <RankList order={order.length ? order : play.rank.items} setOrder={setOrder} />
-          ) : (
+          ) : play.phase !== 'rank-reveal' ? (
             <p>Waiting…</p>
-          )}
+          ) : null}
           {(play.phase === 'rank-set' && play.rank.rankerId === youId) || (play.phase === 'rank-guess' && play.rank.rankerId !== youId) ? (
             <button className="btn" data-testid="rank-submit" onClick={() => act({ kind: 'rank', order: order.length ? order : play.rank!.items })}>
               Lock ranking
             </button>
           ) : null}
           {play.phase === 'rank-reveal' ? (
-            <ol data-testid="premium-reveal">
-              {(play.rank.secret ?? []).map((item) => (
-                <li key={item}>{item}</li>
-              ))}
-            </ol>
+            <RankReveal
+              room={room}
+              rankerId={play.rank.rankerId}
+              criterion={play.rank.criterion}
+              secret={play.rank.secret ?? []}
+              guesses={play.rank.guesses}
+              deltas={play.scoreDeltas ?? {}}
+            />
           ) : null}
         </>
       ) : null}
@@ -604,6 +608,82 @@ function SketchPad({ strokes, setStrokes }: { strokes: Stroke[]; setStrokes: (st
 
 function SketchPreview({ strokes }: { strokes: Stroke[] }) {
   return <SketchPad strokes={strokes} setStrokes={() => undefined} />;
+}
+
+function RankReveal({
+  room,
+  rankerId,
+  criterion,
+  secret,
+  guesses,
+  deltas,
+}: {
+  room: PublicRoom;
+  rankerId: string;
+  criterion: string;
+  secret: string[];
+  guesses: Record<string, string[]>;
+  deltas: Record<string, number>;
+}) {
+  const ranker = room.players.find((player) => player.id === rankerId);
+  const guessers = room.players.filter((player) => player.id !== rankerId);
+  return (
+    <div className="stack rank-reveal" data-testid="premium-reveal">
+      <section className="rank-card real" data-testid="rank-real">
+        <div className="kicker">Real ranking</div>
+        <h3>
+          {ranker?.avatar} {ranker?.name ?? 'Ranker'}&apos;s real ranking
+        </h3>
+        <p className="small muted">{criterion}</p>
+        <ol className="rank-real-list">
+          {secret.map((item, index) => (
+            <li key={item}>
+              <span className="rank-num">{index + 1}</span>
+              <strong>{item}</strong>
+            </li>
+          ))}
+        </ol>
+      </section>
+      {guessers.map((player) => {
+        const guess = guesses[player.id] ?? [];
+        const marks = rankMarks(secret, guess);
+        const points = scoreRank(secret, guess);
+        return (
+          <section key={player.id} className="rank-card" data-testid="rank-guess-card">
+            <div className="spread">
+              <strong>
+                {player.avatar} {player.name}
+              </strong>
+              <span className="badge" data-testid="rank-points">
+                +{deltas[player.id] ?? points} pts
+              </span>
+            </div>
+            <p className="small muted">
+              {marks.filter(Boolean).length} of {secret.length} spots right · {RANK_POSITION_POINTS} pts each
+            </p>
+            <ol className="rank-guess-list">
+              {guess.map((item, index) => {
+                const ok = marks[index];
+                return (
+                  <li key={`${player.id}-${index}`} className={ok ? 'rank-hit' : 'rank-miss'} data-testid={ok ? 'rank-hit' : 'rank-miss'}>
+                    <span className="rank-mark" aria-hidden="true">
+                      {ok ? '✓' : '✗'}
+                    </span>
+                    <div>
+                      <strong>
+                        {index + 1}. {item}
+                      </strong>
+                      {!ok ? <div className="small muted">Correct: {secret[index]}</div> : null}
+                    </div>
+                  </li>
+                );
+              })}
+            </ol>
+          </section>
+        );
+      })}
+    </div>
+  );
 }
 
 function RankList({ order, setOrder }: { order: string[]; setOrder: (order: string[]) => void }) {

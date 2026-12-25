@@ -672,7 +672,8 @@ export class PremiumRuntime {
         this.play.scoreDeltas = scoreRankRound(players.map((player) => player.id), rank.rankerId, this.secrets.rankSecret!, rank.guesses);
         this.play.phase = 'rank-reveal';
         this.play.step = 'Step 3 of 3 · Reveal';
-        this.play.instruction = 'Each exact position scores 20 points.';
+        const rankerName = players.find((player) => player.id === rank.rankerId)?.name ?? 'the ranker';
+        this.play.instruction = `See how well everyone knows ${rankerName}. Green = right spot, red = wrong spot.`;
       }
       return null;
     }

@@ -178,12 +178,14 @@ export function scoreEmoji(
   return deltas;
 }
 
+export const RANK_POSITION_POINTS = 20;
+
+export function rankMarks(secret: string[], guess: string[]): boolean[] {
+  return secret.map((item, index) => item === guess[index]);
+}
+
 export function scoreRank(secret: string[], guess: string[]): number {
-  let points = 0;
-  for (let i = 0; i < secret.length; i += 1) {
-    if (secret[i] === guess[i]) points += 20;
-  }
-  return points;
+  return rankMarks(secret, guess).filter(Boolean).length * RANK_POSITION_POINTS;
 }
 
 export function scoreRankRound(playerIds: string[], rankerId: string, secret: string[], guesses: Record<string, string[]>): Record<string, number> {
