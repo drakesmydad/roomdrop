@@ -1,6 +1,5 @@
 import { haptic, sfx } from './audio';
-import { PeerGuestTransport, PeerHostTransport } from './net/peer';
-import { preferredTransport } from './net/transport';
+import { isForMe, roomServerUrl, type WireMessage } from './net/transport';
 import { WebSocketTransport } from './net/websocket';
 import { RoomEngine } from './room/engine';
 import { makeRoomCode, uid } from './rng';
@@ -23,9 +22,7 @@ export class GameSession {
   private guestAvatar = '🦊';
   private welcomeTimer: number | null = null;
   private engine: RoomEngine | null = null;
-  private hostPeer: PeerHostTransport | null = null;
-  private guest: PeerGuestTransport | WebSocketTransport | null = null;
-  private peerToPlayer = new Map<string, string>();
+  private socket: WebSocketTransport | null = null;
   private listeners = new Set<SessionListener>();
   private botTimer: number | null = null;
   customPacks: Pack[] = [];
@@ -60,6 +57,7 @@ export class GameSession {
     this.engine = new RoomEngine({ code, host: player, customPacks: this.customPacks });
     this.isHost = true;
     this.playerId = player.id;
+    this.joinCode = code;
     this.room = this.engine.snapshot();
     this.you = this.engine.privateView(player.id);
     saveSession({ room: code, playerId: player.id, name, avatar, isHost: true });
@@ -72,20 +70,11 @@ export class GameSession {
     }
 
     try {
-      if (preferredTransport() === 'ws' && import.meta.env.VITE_WS_URL) {
-        /* production path reserved; PeerJS remains default on Pages */
-      }
-      this.hostPeer = new PeerHostTransport(code);
-      this.hostPeer.onMessage((message, from) => this.onHostMessage(message as ClientMessage, from));
-      await this.hostPeer.connect();
+      await this.openSocket(code);
       this.hostOnline = true;
     } catch (err) {
       this.hostOnline = false;
-      this.error = demo
-        ? null
-        : err instanceof Error
-          ? err.message
-          : 'Friends cannot join until the room is online. Retry hosting.';
+      this.error = demo ? null : err instanceof Error ? err.message : 'Friends cannot join until the room server is reachable.';
     }
 
     this.connecting = false;
@@ -105,16 +94,8 @@ export class GameSession {
     this.playerId = playerId || this.playerId || uid('p');
     this.emit();
     try {
-      this.guest?.close();
-      if (preferredTransport() === 'ws' && import.meta.env.VITE_WS_URL) {
-        this.guest = new WebSocketTransport(import.meta.env.VITE_WS_URL, this.joinCode, 'guest');
-      } else {
-        this.guest = new PeerGuestTransport(this.joinCode);
-      }
-      this.guest.onMessage((message) => this.onGuestMessage(message as HostMessage));
-      this.guest.onClose(() => this.handleGuestDrop());
-      await this.guest.connect();
-      this.guest.send({ type: 'hello', player: { id: this.playerId, name, avatar } });
+      await this.openSocket(this.joinCode);
+      this.sendHello();
       saveSession({ room: this.joinCode, playerId: this.playerId, name, avatar, isHost: false });
       await this.waitForWelcome(12000);
       if (!this.room) {
@@ -124,39 +105,10 @@ export class GameSession {
     } catch (err) {
       this.error = err instanceof Error ? err.message : 'Could not join that room';
       this.room = null;
-      this.guest?.close();
+      this.socket?.close();
     }
     this.connecting = false;
     this.emit();
-  }
-
-  private waitForWelcome(ms: number): Promise<void> {
-    if (this.room) return Promise.resolve();
-    return new Promise((resolve) => {
-      const started = Date.now();
-      const tick = () => {
-        if (this.room || Date.now() - started >= ms) {
-          resolve();
-          return;
-        }
-        this.guest?.send({ type: 'hello', player: { id: this.playerId, name: this.guestName, avatar: this.guestAvatar } });
-        this.welcomeTimer = window.setTimeout(tick, 700);
-      };
-      tick();
-    });
-  }
-
-  private handleGuestDrop(): void {
-    if (this.isHost || this.reconnecting || !this.joinCode) return;
-    this.reconnecting = true;
-    this.error = 'Connection dropped. Reconnecting…';
-    this.emit();
-    window.setTimeout(() => {
-      void this.joinRoom(this.joinCode, this.guestName, this.guestAvatar, this.playerId).finally(() => {
-        this.reconnecting = false;
-        this.emit();
-      });
-    }, 900);
   }
 
   act(action: RoomAction): void {
@@ -170,15 +122,15 @@ export class GameSession {
       haptic(10);
       return;
     }
-    this.guest?.send({ type: 'action', action });
+    this.send({ to: 'host', body: { type: 'action', action } });
     sfx.tap();
     haptic(10);
   }
 
   leave(): void {
     this.stopBotLoop();
-    this.hostPeer?.close();
-    this.guest?.close();
+    this.socket?.close();
+    this.socket = null;
     this.engine = null;
     this.room = null;
     this.you = null;
@@ -189,6 +141,74 @@ export class GameSession {
     if (this.welcomeTimer) window.clearTimeout(this.welcomeTimer);
     saveSession(null);
     this.emit();
+  }
+
+  private async openSocket(code: string): Promise<void> {
+    this.socket?.close();
+    const socket = new WebSocketTransport(roomServerUrl(), code);
+    this.socket = socket;
+    socket.onMessage((message) => this.onWire(message));
+    socket.onClose(() => this.handleDrop());
+    await socket.connect();
+  }
+
+  private send(partial: { to?: string; body: ClientMessage | HostMessage }): void {
+    this.socket?.send({ from: this.playerId, to: partial.to, body: partial.body });
+  }
+
+  private sendHello(): void {
+    this.send({
+      to: 'host',
+      body: { type: 'hello', player: { id: this.playerId, name: this.guestName, avatar: this.guestAvatar } },
+    });
+  }
+
+  private waitForWelcome(ms: number): Promise<void> {
+    if (this.room) return Promise.resolve();
+    return new Promise((resolve) => {
+      const started = Date.now();
+      const tick = () => {
+        if (this.room || Date.now() - started >= ms) {
+          resolve();
+          return;
+        }
+        this.sendHello();
+        this.welcomeTimer = window.setTimeout(tick, 700);
+      };
+      tick();
+    });
+  }
+
+  private handleDrop(): void {
+    if (this.reconnecting || !this.joinCode) return;
+    this.reconnecting = true;
+    this.hostOnline = false;
+    this.error = 'Connection dropped. Reconnecting…';
+    this.emit();
+    window.setTimeout(() => {
+      void this.reconnect().finally(() => {
+        this.reconnecting = false;
+        this.emit();
+      });
+    }, 900);
+  }
+
+  private async reconnect(): Promise<void> {
+    try {
+      await this.openSocket(this.joinCode);
+      if (this.isHost) {
+        this.hostOnline = true;
+        this.error = null;
+        this.syncHost();
+        return;
+      }
+      this.sendHello();
+      await this.waitForWelcome(12000);
+      if (!this.room) throw new Error('Host did not come back. Retry joining.');
+      this.error = null;
+    } catch (err) {
+      this.error = err instanceof Error ? err.message : 'Could not reconnect';
+    }
   }
 
   private startBotLoop(): void {
@@ -204,8 +224,15 @@ export class GameSession {
     this.botTimer = null;
   }
 
-  private onHostMessage(message: ClientMessage, from?: string): void {
-    if (!this.engine || !from) return;
+  private onWire(message: WireMessage): void {
+    if (!message?.body) return;
+    if (!isForMe(message, this.playerId, this.isHost)) return;
+    if (this.isHost) this.onHostMessage(message.body as ClientMessage, message.from);
+    else this.onGuestMessage(message.body as HostMessage);
+  }
+
+  private onHostMessage(message: ClientMessage, from: string): void {
+    if (!this.engine) return;
     if (message.type === 'hello' && message.player) {
       const error = this.engine.addPlayer({
         id: message.player.id,
@@ -215,31 +242,26 @@ export class GameSession {
         isBot: false,
         connected: true,
       });
-      this.peerToPlayer.set(from, message.player.id);
       if (error) {
-        this.hostPeer?.sendTo(from, { type: 'error', error });
+        this.send({ to: message.player.id, body: { type: 'error', error } });
         return;
       }
-      this.hostPeer?.sendTo(from, {
-        type: 'welcome',
-        playerId: message.player.id,
-        room: this.publicForGuest(),
-        you: this.engine.privateView(message.player.id),
+      this.send({
+        to: message.player.id,
+        body: {
+          type: 'welcome',
+          playerId: message.player.id,
+          room: this.publicForGuest(),
+          you: this.engine.privateView(message.player.id),
+        },
       });
       this.syncHost();
       return;
     }
     if (message.type === 'action' && message.action) {
-      const playerId = this.peerToPlayer.get(from);
-      if (!playerId) return;
-      const error = this.engine.apply(playerId, message.action);
-      if (error) this.hostPeer?.sendTo(from, { type: 'error', error });
+      const error = this.engine.apply(from, message.action);
+      if (error) this.send({ to: from, body: { type: 'error', error } });
       this.engine.tickBots();
-      this.syncHost();
-    }
-    if (message.type === 'ping') {
-      const playerId = this.peerToPlayer.get(from);
-      if (playerId) this.engine.markDisconnected(playerId);
       this.syncHost();
     }
   }
@@ -273,16 +295,16 @@ export class GameSession {
     if (!this.engine) return;
     this.room = this.engine.snapshot();
     this.you = this.engine.privateView(this.playerId);
-    if (this.hostPeer) {
-      for (const peerId of this.hostPeer.peers()) {
-        const playerId = this.peerToPlayer.get(peerId);
-        if (!playerId) continue;
-        this.hostPeer.sendTo(peerId, {
+    for (const player of this.room.players) {
+      if (player.id === this.playerId || player.isBot) continue;
+      this.send({
+        to: player.id,
+        body: {
           type: 'state',
           room: this.publicForGuest(),
-          you: this.engine.privateView(playerId),
-        });
-      }
+          you: this.engine.privateView(player.id),
+        },
+      });
     }
     this.emit();
   }

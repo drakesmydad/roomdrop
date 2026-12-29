@@ -1,43 +1,56 @@
-import type { ClientMessage, HostMessage } from '../types';
-import type { Transport } from './transport';
+import type { Transport, WireMessage } from './transport';
 
 export class WebSocketTransport implements Transport {
   kind = 'ws' as const;
   private socket: WebSocket | null = null;
-  private messageHandler: ((message: ClientMessage | HostMessage, from?: string) => void) | null = null;
+  private messageHandler: ((message: WireMessage) => void) | null = null;
   private closeHandler: (() => void) | null = null;
+  private closed = false;
 
   constructor(
     private url: string,
     private code: string,
-    private role: 'host' | 'guest',
   ) {}
 
   async connect(): Promise<void> {
+    this.closed = false;
     const endpoint = new URL(this.url);
-    endpoint.searchParams.set('room', this.code);
-    endpoint.searchParams.set('role', this.role);
+    endpoint.searchParams.set('room', this.code.toUpperCase());
     await new Promise<void>((resolve, reject) => {
       const socket = new WebSocket(endpoint.toString());
       this.socket = socket;
-      socket.addEventListener('open', () => resolve());
-      socket.addEventListener('error', () => reject(new Error('WebSocket failed')));
+      const timer = window.setTimeout(() => {
+        socket.close();
+        reject(new Error('Room server timed out'));
+      }, 12000);
+      socket.addEventListener('open', () => {
+        window.clearTimeout(timer);
+        resolve();
+      });
+      socket.addEventListener('error', () => {
+        window.clearTimeout(timer);
+        reject(new Error('Could not reach the room server'));
+      });
       socket.addEventListener('message', (event) => {
         try {
-          this.messageHandler?.(JSON.parse(String(event.data)) as HostMessage);
+          this.messageHandler?.(JSON.parse(String(event.data)) as WireMessage);
         } catch {
-          /* ignore */
+          /* ignore bad frames */
         }
       });
-      socket.addEventListener('close', () => this.closeHandler?.());
+      socket.addEventListener('close', () => {
+        if (!this.closed) this.closeHandler?.();
+      });
     });
   }
 
-  send(message: ClientMessage | HostMessage): void {
-    this.socket?.send(JSON.stringify(message));
+  send(message: WireMessage): void {
+    if (this.socket?.readyState === WebSocket.OPEN) {
+      this.socket.send(JSON.stringify(message));
+    }
   }
 
-  onMessage(handler: (message: ClientMessage | HostMessage, from?: string) => void): void {
+  onMessage(handler: (message: WireMessage) => void): void {
     this.messageHandler = handler;
   }
 
@@ -46,6 +59,8 @@ export class WebSocketTransport implements Transport {
   }
 
   close(): void {
+    this.closed = true;
     this.socket?.close();
+    this.socket = null;
   }
 }

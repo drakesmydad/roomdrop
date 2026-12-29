@@ -339,15 +339,15 @@ export const STARTER_PACKS: Pack[] = [
   },
 ];
 
-export const AVATARS = ['🦊', '🐸', '🐼', '🦄', '🐙', '🐯', '🐧', '🤠', '👻', '🤖', '🍉', '⚡', '🌙', '🧃', '🎲', '🪩'];
+export const AVATARS = ['🐱', '🐶', '🦊', '🐸', '🐼', '🦄', '🐙', '🐯', '🐧', '🤠', '🐵', '🐨', '🦁', '🐷', '🐮', '🐔', '🦖', '👽', '🤖', '👻', '💀', '🤡', '🧙', '🦈'];
 
 export const BOT_ROSTER = [
-  { name: 'Chip Chaos', avatar: '🦊' },
+  { name: 'Chip Chaos', avatar: '🐶' },
   { name: 'Nova Bluff', avatar: '🦄' },
   { name: 'Pixel Pete', avatar: '🤖' },
-  { name: 'Mango Sus', avatar: '🍉' },
-  { name: 'Ziggy Volt', avatar: '⚡' },
-  { name: 'Luna Loop', avatar: '🌙' },
-  { name: 'Disco Dave', avatar: '🪩' },
-  { name: 'Frog Lawyer', avatar: '🐸' },
+  { name: 'Mango Sus', avatar: '🐸' },
+  { name: 'Ziggy Volt', avatar: '🐯' },
+  { name: 'Luna Loop', avatar: '🐧' },
+  { name: 'Disco Dave', avatar: '🤡' },
+  { name: 'Frog Lawyer', avatar: '🐨' },
 ];

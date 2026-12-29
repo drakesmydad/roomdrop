@@ -1,4 +1,4 @@
-import { BOT_ROSTER } from './packs/data';
+import { AVATARS, BOT_ROSTER } from './packs/data';
 import { pickLie } from './games/fakeIt';
 import { pickOne, type Rng } from './rng';
 import type { FakePrompt, OddRoleCard, Player, PublicRoom } from './types';
@@ -18,11 +18,14 @@ const FAKE_LINES = [
 ];
 
 export function nextBotIdentity(existing: Player[]): { name: string; avatar: string } {
-  const used = new Set(existing.map((player) => player.name));
-  const free = BOT_ROSTER.find((bot) => !used.has(bot.name));
+  const usedNames = new Set(existing.map((player) => player.name));
+  const usedAvatars = new Set(existing.map((player) => player.avatar));
+  const free = BOT_ROSTER.find((bot) => !usedNames.has(bot.name) && !usedAvatars.has(bot.avatar));
   if (free) return free;
   const n = existing.filter((player) => player.isBot).length + 1;
-  return { name: `Bot ${n}`, avatar: '🎲' };
+  const avatar = AVATARS.find((item) => !usedAvatars.has(item)) ?? '🎲';
+  const named = BOT_ROSTER.find((bot) => !usedNames.has(bot.name));
+  return { name: named?.name ?? `Bot ${n}`, avatar };
 }
 
 export function botClue(card: OddRoleCard | undefined, rng: Rng): string {

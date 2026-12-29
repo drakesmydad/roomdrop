@@ -329,7 +329,7 @@ export default function App() {
               onChange={(event) => setName(event.target.value)}
             />
             <div className="avatars">
-              {AVATARS.slice(0, 8).map((item) => (
+              {AVATARS.map((item) => (
                 <button key={item} className={`avatar-pick ${avatar === item ? 'on' : ''}`} onClick={() => setAvatar(item)}>
                   {item}
                 </button>
