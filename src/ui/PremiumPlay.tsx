@@ -1112,8 +1112,9 @@ function paintSketch(canvas: HTMLCanvasElement, strokes: Stroke[]) {
   const scale = Math.min(sx, sy);
   for (const stroke of strokes) {
     const width = Math.max(2, (stroke.width ?? 6) * scale);
-    ctx.strokeStyle = stroke.color;
-    ctx.fillStyle = stroke.color;
+    const ink = stroke.color.toLowerCase() === '#f6f3ea' ? '#f7f4ec' : stroke.color;
+    ctx.strokeStyle = ink;
+    ctx.fillStyle = ink;
     ctx.lineWidth = width;
     if (stroke.points.length === 1) {
       const [x, y] = stroke.points[0]!;

@@ -18,7 +18,7 @@ async function ink(page, testId) {
     const data = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
     let count = 0;
     for (let i = 0; i < data.length; i += 4) {
-      if (data[i] > 40 || data[i + 1] > 40 || data[i + 2] > 50) count += 1;
+      if (data[i] < 230 || data[i + 1] < 230 || data[i + 2] < 220) count += 1;
     }
     return count;
   });
@@ -74,7 +74,7 @@ async function run(width, height, prefix) {
   await host.getByTestId('sketch-width-11').click();
   await host.locator('[data-testid="sketch-swatch"][aria-label="#3d6bff"]').click();
   await tap(130, 60);
-  await host.locator('[data-testid="sketch-swatch"][aria-label="#f6f3ea"]').click();
+  await host.locator('[data-testid="sketch-swatch"][aria-label="#8a5a32"]').click();
   await line([[30, 110], [90, 140], [160, 120], [220, 160]]);
   await host.getByTestId('sketch-width-3').click();
   await host.locator('[data-testid="sketch-swatch"][aria-label="#2f9e62"]').click();
