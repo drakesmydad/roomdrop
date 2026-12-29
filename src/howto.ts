@@ -13,9 +13,9 @@ const STEPS: Record<GameId, [string, string, string]> = {
     'There is one round per player, each with a new question. Lies earn points when friends fall for them.',
   ],
   hot: [
-    'Secretly vote on which friend fits the prompt best. You cannot vote for yourself.',
-    'The winner lands in the Hot Seat.',
-    'If they guess who voted for them, they steal bonus points!',
+    'One player is in the hot seat for several questions. Everyone votes, and you cannot vote for yourself.',
+    'The vote winner answers who voted for them. Then the next question starts.',
+    'After that player’s questions, the seat rotates. A correct voter guess still steals bonus points.',
   ],
   spy: [
     'Hold to see your card. Most players share a secret location and each gets a role. One player is the spy and does not see the location.',

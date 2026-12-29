@@ -136,6 +136,7 @@ export interface RoomSettings {
   familyFilter: boolean;
   spyTimerSec: number;
   sketchDrawSec: number;
+  hotSeatQuestions: number;
 }
 
 export interface ChatLine {
@@ -311,6 +312,10 @@ export interface HotPublic {
   guessCorrect?: boolean;
   votersRevealed?: boolean;
   scoreDeltas?: Record<string, number>;
+  seatId?: string;
+  question?: number;
+  questionsPerSeat?: number;
+  recap?: Array<{ prompt: string; winnerName: string; guessCorrect: boolean }>;
 }
 
 export interface NightStats {
@@ -369,6 +374,7 @@ export type RoomAction =
   | { type: 'setFilter'; familyFilter: boolean }
   | { type: 'setSpyTimer'; seconds: number }
   | { type: 'setSketchTimer'; seconds: number }
+  | { type: 'setHotSeatQuestions'; count: number }
   | { type: 'startRound' }
   | { type: 'readyReveal' }
   | { type: 'submitClue'; text: string }

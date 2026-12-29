@@ -146,7 +146,8 @@ describe('premium games', () => {
     expect(SPY_LOCATIONS.length).toBeGreaterThanOrEqual(24);
     expect(SPY_LOCATIONS.every((item) => item.roles.length >= 8)).toBe(true);
     expect(new Set(SPY_LOCATIONS.map((item) => item.name)).size).toBe(SPY_LOCATIONS.length);
-    expect(SKETCH_PROMPTS.length).toBeGreaterThanOrEqual(20);
+    expect(SKETCH_PROMPTS.length).toBeGreaterThanOrEqual(300);
+    expect(new Set(SKETCH_PROMPTS).size).toBe(SKETCH_PROMPTS.length);
     expect(DIAL_CARDS.length).toBeGreaterThanOrEqual(30);
     expect(HERD_PROMPTS.length).toBeGreaterThanOrEqual(30);
     expect(GUESS_QUESTIONS.length).toBeGreaterThanOrEqual(25);

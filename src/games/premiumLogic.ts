@@ -82,21 +82,33 @@ export function sketchStepKind(step: number): 'draw' | 'guess' {
 export const SKETCH_LOGICAL_WIDTH = 600;
 export const SKETCH_LOGICAL_HEIGHT = 800;
 
+export function strokeWeight(strokes: Array<{ points: Array<[number, number]> }>): number {
+  return strokes.reduce((sum, stroke) => sum + stroke.points.length, 0);
+}
+
 export function simplifyStrokes(strokes: Array<{ color: string; points: Array<[number, number]> }>): Array<{ color: string; points: Array<[number, number]> }> {
-  const simplified = strokes.slice(0, 48).map((stroke) => {
-    const points: Array<[number, number]> = [];
-    for (const [x, y] of stroke.points) {
-      const point: [number, number] = [Math.round(x), Math.round(y)];
-      const prev = points[points.length - 1];
-      if (prev && Math.hypot(point[0] - prev[0], point[1] - prev[1]) < 2) continue;
-      points.push(point);
-      if (points.length >= 160) break;
-    }
-    return { color: stroke.color.slice(0, 16), points };
-  }).filter((stroke) => stroke.points.length > 0);
+  const simplify = (minDist: number) =>
+    strokes.map((stroke) => {
+      const points: Array<[number, number]> = [];
+      for (const [x, y] of stroke.points) {
+        const point: [number, number] = [Math.round(x * 10) / 10, Math.round(y * 10) / 10];
+        const prev = points[points.length - 1];
+        if (prev && Math.hypot(point[0] - prev[0], point[1] - prev[1]) < minDist) continue;
+        points.push(point);
+      }
+      if (stroke.points.length > 0 && points.length === 0) {
+        const [x, y] = stroke.points[0]!;
+        points.push([Math.round(x * 10) / 10, Math.round(y * 10) / 10]);
+      }
+      return { color: stroke.color.slice(0, 16), points };
+    }).filter((stroke) => stroke.points.length > 0);
+
+  let minDist = 0.8;
+  let simplified = simplify(minDist);
   let json = JSON.stringify(simplified);
-  while (json.length > 18000 && simplified.length > 1) {
-    simplified.pop();
+  while (json.length > 400000 && minDist < 6) {
+    minDist += 0.6;
+    simplified = simplify(minDist);
     json = JSON.stringify(simplified);
   }
   return simplified;

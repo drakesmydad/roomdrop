@@ -25,30 +25,7 @@ export const SPY_LOCATIONS = [
   { name: 'Community Pool', roles: ['Lifeguard', 'Swim Teacher', 'Kid', 'Lap Swimmer', 'Parent', 'Snack Clerk', 'Coach', 'Medic', 'Cleaner', 'Manager', 'First Timer'] },
 ];
 
-export const SKETCH_PROMPTS = [
-  'a cat wearing sunglasses',
-  'a haunted toaster',
-  'a pizza riding a skateboard',
-  'a dragon afraid of fire',
-  'a robot making pancakes',
-  'a cactus at a job interview',
-  'a sleepy volcano',
-  'a penguin DJ',
-  'a flying taco',
-  'a detective snail',
-  'a banana phone',
-  'a cloud with a bad haircut',
-  'a shark on vacation',
-  'a wizard late for work',
-  'a dancing refrigerator',
-  'a tiny castle on a pizza',
-  'a dog driving a bus',
-  'a moon eating cereal',
-  'a ninja potato',
-  'a coffee cup superhero',
-  'a turtle in a race car',
-  'a ghost doing laundry',
-];
+export { SKETCH_PROMPTS } from './sketchPrompts';
 
 export const DIAL_CARDS = [
   { left: 'Mild', right: 'Spicy' },
@@ -244,6 +221,33 @@ export const RANK_LISTS = [
   { criterion: 'Best rainy shoes', items: ['Boots', 'Sneakers', 'Sandals anyway', 'Crocs', 'Barefoot chaos'] },
   { criterion: 'Best study snacks', items: ['Chips', 'Fruit', 'Candy', 'Nuts', 'Nothing, panic'] },
   { criterion: 'Best theme park rides', items: ['Coaster', 'Water ride', 'Dark ride', 'Ferris wheel', 'Kiddie ride'] },
+];
+
+export const EXTRA_HOT_PROMPTS = [
+  'Who would narrate their own life like a nature documentary?',
+  'Who is most likely to get lost in their own neighborhood?',
+  'Who would bring a spreadsheet to a potluck?',
+  'Who is most likely to laugh at the worst possible moment?',
+  'Who would adopt a pet rock and give it a bedtime?',
+  'Who is most likely to start a conga line in a quiet cafe?',
+  'Who would wear sunglasses indoors and call it a personality?',
+  'Who is most likely to reply-all by accident?',
+  'Who would pack snacks for a trip to the fridge?',
+  'Who is most likely to become mayor of a group chat?',
+  'Who would challenge a toddler to a staring contest and lose?',
+  'Who is most likely to name a houseplant and ask about its day?',
+  'Who would write a strongly worded note to a vending machine?',
+  'Who is most likely to trip over absolutely nothing?',
+  'Who would bring a karaoke machine to a library?',
+  'Who is most likely to keep a lucky spoon?',
+  'Who would get competitive about folding laundry?',
+  'Who is most likely to wave back at a stranger who was waving at someone else?',
+  'Who would survive a blackout by telling increasingly bad jokes?',
+  'Who is most likely to order the same meal every single time?',
+  'Who would make a tiny hat for a sandwich?',
+  'Who is most likely to cry at a commercial for paper towels?',
+  'Who would start a neighborhood watch for squirrels?',
+  'Who is most likely to bring a plus-one who is a houseplant?',
 ];
 
 export const BOT_TRUTHS = [

@@ -12,7 +12,6 @@ import { canVoteFake, buildFakeBallot, fakeRoundCount, pickLie, scoreFakeRound }
 import { canHotVote, scoreHotRound, tallyHotVotes, votersFor } from '../games/hotSeat';
 import {
   assignOddRoles,
-  pickQuestionPair,
   scoreOddRound,
   tallyOddVotes,
 } from '../games/oddOneOut';
@@ -20,7 +19,8 @@ import { gameInfo, isPremiumGame } from '../games/catalog';
 import { collectFake, collectHot, collectOdd, packsByIds } from '../packs';
 import { PremiumRuntime } from './premium';
 import { cleanName, sanitizeText } from '../profanity';
-import { pickOne, randomRng, shuffle, uid, type Rng } from '../rng';
+import { loadRecentPrompts, pickFresh, rememberPrompts } from '../promptMemory';
+import { randomRng, shuffle, uid, type Rng } from '../rng';
 import type {
   FakePrompt,
   GameId,
@@ -68,6 +68,10 @@ export class RoomEngine {
   private fakeSubs: Record<string, string> = {};
   private fakeRound = 0;
   private fakeMaxRounds = 0;
+  private hotSeatOrder: string[] = [];
+  private hotSeatIndex = 0;
+  private hotQuestion = 1;
+  private hotSeatRecap: Array<{ prompt: string; winnerName: string; guessCorrect: boolean }> = [];
   private oddReady = new Set<string>();
   premium: PremiumRuntime;
 
@@ -82,6 +86,7 @@ export class RoomEngine {
       familyFilter: true,
       spyTimerSec: 480,
       sketchDrawSec: 75,
+      hotSeatQuestions: 5,
     };
     this.room = {
       code: options.code,
@@ -151,6 +156,11 @@ export class RoomEngine {
         if (actorId !== this.room.hostId) return 'Only the host can change the timer';
         if (![15, 60, 75, 90].includes(action.seconds)) return 'Pick a Sketch Chain timer';
         this.room.settings.sketchDrawSec = action.seconds;
+        return null;
+      case 'setHotSeatQuestions':
+        if (actorId !== this.room.hostId) return 'Only the host can change the question count';
+        if (![3, 5, 7].includes(action.count)) return 'Pick 3, 5, or 7 Hot Seat questions';
+        this.room.settings.hotSeatQuestions = action.count;
         return null;
       case 'startRound':
         if (actorId !== this.room.hostId) return 'Only the host can start';
@@ -349,8 +359,9 @@ export class RoomEngine {
   private startOdd(packs: Pack[]): string | null {
     const pairs = collectOdd(packs);
     if (pairs.length === 0) return 'Pick a pack with Odd One Out questions';
-    const pair = pickQuestionPair(pairs, this.room.usedPromptKeys, this.rng);
+    const pair = pickFresh(pairs, (item) => `odd:${item.question}`, this.room.usedPromptKeys, loadRecentPrompts(), this.rng);
     this.room.usedPromptKeys.push(`odd:${pair.question}`);
+    rememberPrompts([`odd:${pair.question}`]);
     this.assignment = assignOddRoles(
       this.room.players.map((player) => player.id),
       pair,
@@ -439,9 +450,9 @@ export class RoomEngine {
   private startFake(packs: Pack[]): string | null {
     const prompts = collectFake(packs);
     if (prompts.length === 0) return 'Pick a pack with Fake It prompts';
-    const unused = prompts.filter((prompt) => !this.room.usedPromptKeys.includes(`fake:${prompt.prompt}`));
-    const prompt = pickOne(unused.length ? unused : prompts, this.rng);
+    const prompt = pickFresh(prompts, (item) => `fake:${item.prompt}`, this.room.usedPromptKeys, loadRecentPrompts(), this.rng);
     this.room.usedPromptKeys.push(`fake:${prompt.prompt}`);
+    rememberPrompts([`fake:${prompt.prompt}`]);
     this.fakePrompt = prompt;
     this.fakeSubs = {};
     const featured = this.room.players[(Math.max(1, this.fakeRound) - 1) % this.room.players.length];
@@ -538,10 +549,29 @@ export class RoomEngine {
   private startHot(packs: Pack[]): string | null {
     const prompts = collectHot(packs);
     if (prompts.length === 0) return 'Pick a pack with Hot Seat prompts';
-    const unused = prompts.filter((prompt) => !this.room.usedPromptKeys.includes(`hot:${prompt}`));
-    const prompt = pickOne(unused.length ? unused : prompts, this.rng);
+    this.hotSeatOrder = this.room.players.map((player) => player.id);
+    this.hotSeatIndex = 0;
+    this.hotQuestion = 1;
+    this.hotSeatRecap = [];
+    this.room.usedPromptKeys = this.room.usedPromptKeys.filter((key) => !key.startsWith('hot:'));
+    return this.beginHotQuestion(packs);
+  }
+
+  private beginHotQuestion(packs: Pack[]): string | null {
+    const prompts = collectHot(packs);
+    if (prompts.length === 0) return 'Pick a pack with Hot Seat prompts';
+    const prompt = pickFresh(prompts, (item) => `hot:${item}`, this.room.usedPromptKeys, loadRecentPrompts(), this.rng);
     this.room.usedPromptKeys.push(`hot:${prompt}`);
-    this.room.hot = { prompt, votes: {}, votedIds: [] };
+    rememberPrompts([`hot:${prompt}`]);
+    const seatId = this.hotSeatOrder[this.hotSeatIndex] ?? this.room.players[0]!.id;
+    this.room.hot = {
+      prompt,
+      votes: {},
+      votedIds: [],
+      seatId,
+      question: this.hotQuestion,
+      questionsPerSeat: this.room.settings.hotSeatQuestions ?? 5,
+    };
     this.room.phase = 'hot-vote';
     return null;
   }
@@ -588,6 +618,9 @@ export class RoomEngine {
     for (const [id, amount] of Object.entries(result.deltas)) {
       this.room.scores[id] = (this.room.scores[id] ?? 0) + amount;
     }
+    const winnerName = this.room.players.find((player) => player.id === this.room.hot?.winnerId)?.name ?? 'Nobody';
+    this.hotSeatRecap.push({ prompt: this.room.hot.prompt, winnerName, guessCorrect: Boolean(result.guessCorrect) });
+    this.room.hot.recap = [...this.hotSeatRecap];
     this.room.phase = 'hot-score';
   }
 
@@ -633,6 +666,24 @@ export class RoomEngine {
       const packs = packsByIds(this.room.settings.packIds, this.customPacks);
       this.startFake(packs);
       return;
+    }
+    if (phase === 'hot-score') {
+      const perSeat = this.room.settings.hotSeatQuestions ?? 5;
+      const packs = packsByIds(this.room.settings.packIds, this.customPacks);
+      if (this.hotQuestion < perSeat) {
+        this.hotQuestion += 1;
+        this.room.hot = undefined;
+        this.beginHotQuestion(packs);
+        return;
+      }
+      if (this.hotSeatIndex < this.hotSeatOrder.length - 1) {
+        this.hotSeatIndex += 1;
+        this.hotQuestion = 1;
+        this.hotSeatRecap = [];
+        this.room.hot = undefined;
+        this.beginHotQuestion(packs);
+        return;
+      }
     }
     if (phase === 'odd-score' || phase === 'fake-score' || phase === 'hot-score' || phase === 'score' || phase === 'awards') {
       this.room.phase = 'lobby';

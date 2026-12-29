@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { simplifyStrokes, sketchActorId, sketchStepCount, sketchStepKind } from '../src/games/premiumLogic';
+import { simplifyStrokes, sketchActorId, sketchStepCount, sketchStepKind, strokeWeight } from '../src/games/premiumLogic';
+import { SKETCH_PROMPTS } from '../src/games/content';
 import { PremiumRuntime } from '../src/room/premium';
 import { mulberry32 } from '../src/rng';
 import type { Player, Stroke } from '../src/types';
@@ -43,8 +44,42 @@ describe('sketch chain', () => {
       points: Array.from({ length: 400 }, (_, index) => [index * 0.4, stroke * 3 + (index % 7)] as [number, number]),
     }));
     const simplified = simplifyStrokes(dense);
-    expect(JSON.stringify(simplified).length).toBeLessThan(18000);
+    expect(JSON.stringify(simplified).length).toBeLessThan(400000);
+    expect(simplified).toHaveLength(30);
     expect(simplified[0]!.points.length).toBeGreaterThan(2);
+  });
+
+  it('round-trips many strokes, dots, and scribbles with the same counts', () => {
+    const drawing: Stroke[] = [
+      { color: '#ff5a6a', points: [[12, 18]] },
+      { color: '#ffc857', points: [[40, 40], [44, 46], [52, 41]] },
+      ...Array.from({ length: 60 }, (_, stroke) => ({
+        color: '#5dffb0',
+        points: Array.from({ length: 24 }, (_, index) => [20 + index * 3, 30 + stroke * 4 + (index % 3)] as [number, number]),
+      })),
+    ];
+    const simplified = simplifyStrokes(drawing);
+    expect(simplified).toHaveLength(drawing.length);
+    expect(strokeWeight(simplified)).toBe(strokeWeight(drawing));
+    expect(simplified[0]!.points).toHaveLength(1);
+
+    const players = roster(4);
+    const runtime = new PremiumRuntime(mulberry32(8), () => false);
+    runtime.start('sketch', players, { sketchDrawSec: 75 });
+    runtime.apply('p0', { kind: 'draw', strokes: drawing }, players, 'p0');
+    for (const player of players.slice(1)) runtime.apply(player.id, { kind: 'draw', strokes: doodle() }, players, 'p0');
+    const received = runtime.privateView('p1')?.sketch?.strokes ?? [];
+    expect(received).toHaveLength(drawing.length);
+    expect(strokeWeight(received)).toBe(strokeWeight(drawing));
+  });
+
+  it('gives every player a different starting prompt', () => {
+    const players = roster(6);
+    const runtime = new PremiumRuntime(mulberry32(3), () => false);
+    runtime.start('sketch', players, { sketchDrawSec: 75 });
+    const prompts = players.map((player) => runtime.privateView(player.id)?.sketch?.prompt);
+    expect(new Set(prompts).size).toBe(players.length);
+    expect(SKETCH_PROMPTS.length).toBeGreaterThanOrEqual(300);
   });
 
   it('reveals each chain in order, prompt first and drawings included', () => {

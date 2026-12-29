@@ -1,3 +1,4 @@
+import { EXTRA_HOT_PROMPTS } from '../games/content';
 import { STARTER_PACKS } from './data';
 import type { FakePrompt, GameId, Pack, QuestionPair } from '../types';
 
@@ -23,7 +24,7 @@ export function collectFake(packs: Pack[]): FakePrompt[] {
 }
 
 export function collectHot(packs: Pack[]): string[] {
-  return packs.flatMap((pack) => pack.hot);
+  return [...new Set([...packs.flatMap((pack) => pack.hot), ...EXTRA_HOT_PROMPTS])];
 }
 
 export function packHasGame(pack: Pack, game: GameId): boolean {

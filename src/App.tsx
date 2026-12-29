@@ -704,6 +704,7 @@ function PlayScreen(props: {
       {room.phase === 'hot-vote' && room.hot && (
         <VotePlayers
           title={room.hot.prompt}
+          seatLabel={hotSeatLabel(room)}
           hint="Secretly tap the friend who fits this prompt best. You cannot vote for yourself."
           room={room}
           youId={youId}
@@ -714,6 +715,7 @@ function PlayScreen(props: {
 
       {room.phase === 'hot-reveal' && room.hot && (
         <section className="card stack" data-testid="hot-reveal">
+          {hotSeatLabel(room) ? <div className="kicker" data-testid="hot-seat-label">{hotSeatLabel(room)}</div> : null}
           <h2>
             {room.players.find((player) => player.id === room.hot?.winnerId)?.avatar}{' '}
             {room.players.find((player) => player.id === room.hot?.winnerId)?.name} is in the Hot Seat
@@ -741,6 +743,7 @@ function PlayScreen(props: {
 
       {room.phase === 'hot-guess' && room.hot && (
         <section className="card stack">
+          {hotSeatLabel(room) ? <div className="kicker" data-testid="hot-seat-label">{hotSeatLabel(room)}</div> : null}
           <h2>Who voted for you?</h2>
           <div className="banner">Guess ONE person who voted for you to earn +150 bonus pts.</div>
           {room.hot.winnerId === youId ? (
@@ -769,7 +772,19 @@ function PlayScreen(props: {
 
       {room.phase === 'hot-score' && room.hot && (
         <section className="card stack">
+          {hotSeatLabel(room) ? <div className="kicker" data-testid="hot-seat-label">{hotSeatLabel(room)}</div> : null}
           <h2>{room.hot.guessCorrect ? 'They guessed a voter!' : 'Now the voters are revealed'}</h2>
+          {room.hot.question === room.hot.questionsPerSeat && room.hot.recap ? (
+            <div className="stack" data-testid="hot-seat-recap">
+              <div className="kicker">Seat recap</div>
+              {room.hot.recap.map((row) => (
+                <p key={row.prompt} className="small">
+                  {row.prompt} · {row.winnerName}
+                  {row.guessCorrect ? ' · guessed a voter' : ''}
+                </p>
+              ))}
+            </div>
+          ) : null}
           {room.players.map((player) => (
             <div key={player.id} className="score-row">
               <span>
@@ -777,7 +792,18 @@ function PlayScreen(props: {
               </span>
             </div>
           ))}
-          <ScorePhase room={room} deltas={room.hot.scoreDeltas} isHost={isHost} />
+          <ScorePhase
+            room={room}
+            deltas={room.hot.scoreDeltas}
+            isHost={isHost}
+            extra={hotSeatLabel(room) ?? undefined}
+            continueLabel={
+              (room.hot.question ?? 1) < (room.hot.questionsPerSeat ?? 1) ||
+              room.players.findIndex((player) => player.id === room.hot?.seatId) < room.players.length - 1
+                ? 'Next question'
+                : 'Back to lobby'
+            }
+          />
         </section>
       )}
 
@@ -1057,6 +1083,13 @@ function CluePhase({
   );
 }
 
+function hotSeatLabel(room: PublicRoom): string | null {
+  const hot = room.hot;
+  if (!hot?.seatId || !hot.question || !hot.questionsPerSeat) return null;
+  const name = room.players.find((player) => player.id === hot.seatId)?.name ?? 'Someone';
+  return `Question ${hot.question} of ${hot.questionsPerSeat} · ${name} in the hot seat`;
+}
+
 function VotePlayers({
   title,
   hint,
@@ -1064,6 +1097,7 @@ function VotePlayers({
   youId,
   voted,
   onVote,
+  seatLabel,
   realQuestion,
   answers,
   card,
@@ -1076,6 +1110,7 @@ function VotePlayers({
   youId: string;
   voted: boolean;
   onVote: (id: string) => void;
+  seatLabel?: string | null;
   realQuestion?: string;
   answers?: Record<string, string>;
   card?: { display: string; category: string };
@@ -1084,6 +1119,7 @@ function VotePlayers({
 }) {
   return (
     <section className="card stack">
+      {seatLabel ? <div className="kicker" data-testid="hot-seat-label">{seatLabel}</div> : null}
       <h2>{title}</h2>
       <div className="banner">{hint}</div>
       {realQuestion ? (
@@ -1310,6 +1346,22 @@ function SettingsSheet({
             ))}
           </div>
         ) : null}
+        {room.settings.game === 'hot' ? (
+          <div className="stack">
+            <p className="small">Questions per hot seat</p>
+            {[3, 5, 7].map((count) => (
+              <button
+                key={count}
+                className={`btn ${room.settings.hotSeatQuestions === count ? '' : 'secondary'}`}
+                data-testid={`hot-questions-${count}`}
+                disabled={!isHost}
+                onClick={() => session.act({ type: 'setHotSeatQuestions', count })}
+              >
+                {count} questions
+              </button>
+            ))}
+          </div>
+        ) : null}
         {room.settings.game === 'spy' ? (
           <div className="stack">
             <p className="small">Spy Hunt timer</p>
@@ -1410,12 +1462,18 @@ function stepFor(room: PublicRoom): string | null {
     case 'fake-score':
       return 'Step 3 of 3 · Reveal';
     case 'hot-vote':
-      return 'Step 1 of 3 · Secret Vote';
+      return room.hot?.question && room.hot.questionsPerSeat
+        ? `Question ${room.hot.question} of ${room.hot.questionsPerSeat} · Secret Vote`
+        : 'Step 1 of 3 · Secret Vote';
     case 'hot-reveal':
     case 'hot-guess':
-      return 'Step 2 of 3 · Hot Seat';
+      return room.hot?.question && room.hot.questionsPerSeat
+        ? `Question ${room.hot.question} of ${room.hot.questionsPerSeat} · Hot Seat`
+        : 'Step 2 of 3 · Hot Seat';
     case 'hot-score':
-      return 'Step 3 of 3 · Reveal';
+      return room.hot?.question && room.hot.questionsPerSeat
+        ? `Question ${room.hot.question} of ${room.hot.questionsPerSeat} · Reveal`
+        : 'Step 3 of 3 · Reveal';
     default:
       return null;
   }

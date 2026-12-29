@@ -26,6 +26,7 @@ import {
   scoreTruths,
   spyAskTargets,
   simplifyStrokes,
+  strokeWeight,
   sketchActorId,
   sketchStepCount,
   sketchStepKind,
@@ -34,6 +35,7 @@ import {
 } from '../games/premiumLogic';
 import { fuzzyMatch } from '../games/normalize';
 import { TurnRotation } from '../games/rotation';
+import { loadRecentPrompts, pickFresh, rememberPrompts, takeUnique } from '../promptMemory';
 import { pickOne, shuffle, type Rng } from '../rng';
 import { sanitizeText } from '../profanity';
 import type { GameId, PlayPayload, PlayPublic, Player, PrivateView, Stroke } from '../types';
@@ -379,11 +381,13 @@ export class PremiumRuntime {
     this.sketchDrawSec = drawSec;
     this.secrets.sketchChains = {};
     this.secrets.sketchInbox = {};
-    for (const id of ids) {
-      const prompt = pickOne(SKETCH_PROMPTS, this.rng);
-      this.secrets.sketchChains[id] = [{ playerId: id, kind: 'prompt', text: prompt }];
-      this.secrets.sketchInbox[id] = { prompt };
-    }
+    const prompts = takeUnique(SKETCH_PROMPTS, ids.length, (item) => `sketch:${item}`, [], loadRecentPrompts(), this.rng);
+    rememberPrompts(prompts.map((prompt) => `sketch:${prompt}`));
+    ids.forEach((id, index) => {
+      const prompt = prompts[index]!;
+      this.secrets.sketchChains![id] = [{ playerId: id, kind: 'prompt', text: prompt }];
+      this.secrets.sketchInbox![id] = { prompt };
+    });
     this.play = {
       game: 'sketch',
       phase: 'sketch-draw',
@@ -399,9 +403,17 @@ export class PremiumRuntime {
   private applySketch(actorId: string, payload: PlayPayload, players: Player[], hostId: string): string | null {
     if (!this.play?.sketch) return 'No sketch round';
     if (this.play.phase === 'sketch-draw' && payload.kind === 'draw') {
-      if (this.play.submittedIds.includes(actorId)) return 'Already submitted';
       const chainId = this.chainOwner(actorId, players);
-      this.secrets.sketchChains![chainId]!.push({ playerId: actorId, kind: 'draw', strokes: simplifyStrokes(payload.strokes) });
+      const incoming = simplifyStrokes(payload.strokes);
+      if (this.play.submittedIds.includes(actorId)) {
+        const chain = this.secrets.sketchChains![chainId]!;
+        const last = chain[chain.length - 1];
+        if (last?.kind === 'draw' && last.playerId === actorId && strokeWeight(incoming) > strokeWeight(last.strokes ?? [])) {
+          last.strokes = incoming;
+        }
+        return null;
+      }
+      this.secrets.sketchChains![chainId]!.push({ playerId: actorId, kind: 'draw', strokes: incoming });
       this.play.submittedIds.push(actorId);
       if (this.play.submittedIds.length >= players.length) this.advanceSketch(players);
       return null;
@@ -522,7 +534,8 @@ export class PremiumRuntime {
   }
 
   private startDial(ids: string[]): string | null {
-    const card = pickOne(DIAL_CARDS, this.rng);
+    const card = pickFresh(DIAL_CARDS, (item) => `dial:${item.left}|${item.right}`, [], loadRecentPrompts(), this.rng);
+    rememberPrompts([`dial:${card.left}|${card.right}`]);
     const clueGiverId = this.turns.dial.next(ids, this.rng);
     this.secrets.dialTarget = Math.floor(this.rng() * 101);
     this.play = {
@@ -570,7 +583,7 @@ export class PremiumRuntime {
       step: 'Step 1 of 2 · Answer',
       instruction: 'Type the answer you think most people will also type.',
       submittedIds: [],
-      herd: { prompt: pickOne(HERD_PROMPTS, this.rng), answers: {}, pinkCow: true },
+      herd: { prompt: (() => { const prompt = pickFresh(HERD_PROMPTS, (item) => `herd:${item}`, [], loadRecentPrompts(), this.rng); rememberPrompts([`herd:${prompt}`]); return prompt; })(), answers: {}, pinkCow: true },
     };
     return null;
   }
@@ -591,7 +604,8 @@ export class PremiumRuntime {
   }
 
   private startGuess(): string | null {
-    const item = pickOne(GUESS_QUESTIONS, this.rng);
+    const item = pickFresh(GUESS_QUESTIONS, (entry) => `guess:${entry.q}`, [], loadRecentPrompts(), this.rng);
+    rememberPrompts([`guess:${item.q}`]);
     this.play = {
       game: 'guess',
       phase: 'guess-write',
@@ -774,7 +788,8 @@ export class PremiumRuntime {
   }
 
   private startEmoji(ids: string[]): string | null {
-    const item = pickOne(EMOJI_TITLES, this.rng);
+    const item = pickFresh(EMOJI_TITLES, (entry) => `emoji:${entry.title}`, [], loadRecentPrompts(), this.rng);
+    rememberPrompts([`emoji:${item.title}`]);
     this.secrets.emojiTitle = item.title;
     this.play = {
       game: 'emoji',
@@ -824,7 +839,8 @@ export class PremiumRuntime {
   }
 
   private startRank(ids: string[]): string | null {
-    const list = pickOne(RANK_LISTS, this.rng);
+    const list = pickFresh(RANK_LISTS, (entry) => `rank:${entry.criterion}`, [], loadRecentPrompts(), this.rng);
+    rememberPrompts([`rank:${list.criterion}`]);
     this.play = {
       game: 'rank',
       phase: 'rank-set',

@@ -900,6 +900,7 @@ function SketchChain({
   const sketch = play.sketch!;
   const strokesRef = useRef(strokes);
   const draftRef = useRef(draft);
+  const pendingDraw = useRef<Stroke[] | null>(null);
   strokesRef.current = strokes;
   draftRef.current = draft;
 
@@ -914,11 +915,27 @@ function SketchChain({
     if (play.phase !== 'sketch-draw' && play.phase !== 'sketch-guess') return;
     const wait = Math.max(0, play.timerEndsAt - Date.now());
     const timer = window.setTimeout(() => {
-      if (play.phase === 'sketch-draw') act({ kind: 'draw', strokes: simplifyStrokes(strokesRef.current) });
+      if (play.phase === 'sketch-draw') {
+        const full = simplifyStrokes(strokesRef.current);
+        pendingDraw.current = full;
+        act({ kind: 'draw', strokes: full });
+      }
       if (play.phase === 'sketch-guess') act({ kind: 'text', text: draftRef.current || 'no guess' });
     }, wait);
     return () => window.clearTimeout(timer);
   }, [play.phase, play.timerEndsAt, submitted]);
+
+  useEffect(() => {
+    if (play.phase !== 'sketch-draw' || !pendingDraw.current) return;
+    if (play.submittedIds.includes(you?.playerId ?? '')) {
+      pendingDraw.current = null;
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      if (pendingDraw.current) act({ kind: 'draw', strokes: pendingDraw.current });
+    }, 700);
+    return () => window.clearTimeout(timer);
+  }, [play.phase, play.submittedIds, you?.playerId]);
 
   const chain = sketch.chains?.[sketch.revealChain ?? 0] ?? [];
   const revealStep = sketch.revealStep ?? 0;
@@ -931,7 +948,16 @@ function SketchChain({
         <>
           <p className="sketch-prompt" data-testid="sketch-prompt">Draw: {you?.play?.sketch?.prompt ?? you?.play?.sketch?.guess ?? 'the last guess'}</p>
           <SketchPad strokes={strokes} setStrokes={setStrokes} />
-          <button className="btn" data-testid="sketch-submit" disabled={submitted} onClick={() => act({ kind: 'draw', strokes: simplifyStrokes(strokes) })}>
+          <button
+            className="btn"
+            data-testid="sketch-submit"
+            disabled={submitted}
+            onClick={() => {
+              const full = simplifyStrokes(strokesRef.current);
+              pendingDraw.current = full;
+              act({ kind: 'draw', strokes: full });
+            }}
+          >
             Done
           </button>
         </>
@@ -1080,6 +1106,14 @@ function paintSketch(canvas: HTMLCanvasElement, strokes: Stroke[]) {
   ctx.lineJoin = 'round';
   for (const stroke of strokes) {
     ctx.strokeStyle = stroke.color;
+    ctx.fillStyle = stroke.color;
+    if (stroke.points.length === 1) {
+      const [x, y] = stroke.points[0]!;
+      ctx.beginPath();
+      ctx.arc(x * sx, y * sy, ctx.lineWidth / 2, 0, Math.PI * 2);
+      ctx.fill();
+      continue;
+    }
     ctx.beginPath();
     stroke.points.forEach(([x, y], index) => (index === 0 ? ctx.moveTo(x * sx, y * sy) : ctx.lineTo(x * sx, y * sy)));
     ctx.stroke();
