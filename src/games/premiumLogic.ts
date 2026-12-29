@@ -86,7 +86,9 @@ export function strokeWeight(strokes: Array<{ points: Array<[number, number]> }>
   return strokes.reduce((sum, stroke) => sum + stroke.points.length, 0);
 }
 
-export function simplifyStrokes(strokes: Array<{ color: string; points: Array<[number, number]> }>): Array<{ color: string; points: Array<[number, number]> }> {
+export const SKETCH_WIDTHS = [3, 6, 11] as const;
+
+export function simplifyStrokes(strokes: Array<{ color: string; width?: number; points: Array<[number, number]> }>): Array<{ color: string; width: number; points: Array<[number, number]> }> {
   const simplify = (minDist: number) =>
     strokes.map((stroke) => {
       const points: Array<[number, number]> = [];
@@ -100,7 +102,8 @@ export function simplifyStrokes(strokes: Array<{ color: string; points: Array<[n
         const [x, y] = stroke.points[0]!;
         points.push([Math.round(x * 10) / 10, Math.round(y * 10) / 10]);
       }
-      return { color: stroke.color.slice(0, 16), points };
+      const width = SKETCH_WIDTHS.includes(stroke.width as (typeof SKETCH_WIDTHS)[number]) ? stroke.width! : 6;
+      return { color: stroke.color.slice(0, 16), width, points };
     }).filter((stroke) => stroke.points.length > 0);
 
   let minDist = 0.8;

@@ -578,8 +578,32 @@ body.sketch-drawing .app {
   max-width: none;
   border-radius: 14px;
 }
-.sketch-tools { flex: none; }
+.sketch-tools { flex: none; display: flex; flex-direction: column; gap: 6px; }
 .sketch-tools .icon-btn { min-width: 44px; min-height: 44px; }
+.sketch-widths, .sketch-colors {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  padding: 2px 0;
+}
+.sketch-width, .sketch-swatch {
+  flex: 0 0 auto;
+  width: 34px;
+  height: 34px;
+  min-width: 34px;
+  min-height: 34px;
+  border-radius: 999px;
+  border: 2px solid transparent;
+  background: #15192a;
+  display: grid;
+  place-items: center;
+  padding: 0;
+}
+.sketch-width i { display: block; border-radius: 999px; }
+.sketch-width.on, .sketch-swatch.on {
+  border-color: #fff;
+  box-shadow: 0 0 0 2px var(--accent);
+}
 .sketch.view { width: 100%; max-width: 100%; }
 .sketch-reveal.big .sketch { max-width: 100%; }
 .sketch-reveal:not(.big) .sketch { max-width: 140px; }

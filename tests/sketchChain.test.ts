@@ -51,17 +51,22 @@ describe('sketch chain', () => {
 
   it('round-trips many strokes, dots, and scribbles with the same counts', () => {
     const drawing: Stroke[] = [
-      { color: '#ff5a6a', points: [[12, 18]] },
-      { color: '#ffc857', points: [[40, 40], [44, 46], [52, 41]] },
+      { color: '#111111', width: 3, points: [[12, 18]] },
+      { color: '#f6f3ea', width: 11, points: [[40, 40]] },
+      { color: '#8a5a32', width: 6, points: [[70, 22]] },
+      { color: '#ffc857', width: 6, points: [[40, 80], [44, 86], [52, 81]] },
       ...Array.from({ length: 60 }, (_, stroke) => ({
-        color: '#5dffb0',
+        color: stroke % 2 ? '#3d6bff' : '#ff7ad9',
+        width: stroke % 3 === 0 ? 3 : stroke % 3 === 1 ? 6 : 11,
         points: Array.from({ length: 24 }, (_, index) => [20 + index * 3, 30 + stroke * 4 + (index % 3)] as [number, number]),
       })),
     ];
     const simplified = simplifyStrokes(drawing);
     expect(simplified).toHaveLength(drawing.length);
     expect(strokeWeight(simplified)).toBe(strokeWeight(drawing));
-    expect(simplified[0]!.points).toHaveLength(1);
+    expect(simplified[0]).toMatchObject({ color: '#111111', width: 3, points: [[12, 18]] });
+    expect(simplified[1]).toMatchObject({ color: '#f6f3ea', width: 11 });
+    expect(simplified[2]!.points).toHaveLength(1);
 
     const players = roster(4);
     const runtime = new PremiumRuntime(mulberry32(8), () => false);
@@ -71,6 +76,9 @@ describe('sketch chain', () => {
     const received = runtime.privateView('p1')?.sketch?.strokes ?? [];
     expect(received).toHaveLength(drawing.length);
     expect(strokeWeight(received)).toBe(strokeWeight(drawing));
+    expect(received[0]).toMatchObject({ color: '#111111', width: 3 });
+    expect(received[1]).toMatchObject({ color: '#f6f3ea', width: 11 });
+    expect(received[2]!.points).toHaveLength(1);
   });
 
   it('gives every player a different starting prompt', () => {

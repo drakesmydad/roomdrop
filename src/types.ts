@@ -170,6 +170,7 @@ export interface PublicRoom {
 
 export interface Stroke {
   color: string;
+  width?: number;
   points: Array<[number, number]>;
 }
 

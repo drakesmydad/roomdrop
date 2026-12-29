@@ -1107,16 +1107,18 @@ function paintSketch(canvas: HTMLCanvasElement, strokes: Stroke[]) {
   ctx.fillRect(0, 0, rect.width, rect.height);
   const sx = rect.width / SKETCH_LOGICAL_WIDTH;
   const sy = rect.height / SKETCH_LOGICAL_HEIGHT;
-  ctx.lineWidth = Math.max(3, 5 * Math.min(sx, sy));
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
+  const scale = Math.min(sx, sy);
   for (const stroke of strokes) {
+    const width = Math.max(2, (stroke.width ?? 6) * scale);
     ctx.strokeStyle = stroke.color;
     ctx.fillStyle = stroke.color;
+    ctx.lineWidth = width;
     if (stroke.points.length === 1) {
       const [x, y] = stroke.points[0]!;
       ctx.beginPath();
-      ctx.arc(x * sx, y * sy, ctx.lineWidth / 2, 0, Math.PI * 2);
+      ctx.arc(x * sx, y * sy, width / 2, 0, Math.PI * 2);
       ctx.fill();
       continue;
     }
@@ -1126,14 +1128,19 @@ function paintSketch(canvas: HTMLCanvasElement, strokes: Stroke[]) {
   }
 }
 
+const SKETCH_COLORS = ['#111111', '#f6f3ea', '#8b90a5', '#8a5a32', '#ff5a6a', '#ff8a3d', '#ffc857', '#9be37a', '#2f9e62', '#7ec8ff', '#3d6bff', '#9b6bff', '#ff7ad9', '#f0c2a0', '#c9845a', '#6b3f2a'];
+
 function SketchPad({ strokes, setStrokes }: { strokes: Stroke[]; setStrokes: (strokes: Stroke[]) => void }) {
   const ref = useRef<HTMLCanvasElement>(null);
   const drawing = useRef(false);
-  const color = useRef('#ff5a6a');
+  const strokesRef = useRef(strokes);
+  const [color, setColor] = useState('#ff5a6a');
+  const [width, setWidth] = useState(6);
+  strokesRef.current = strokes;
   useEffect(() => {
     const canvas = ref.current;
     if (!canvas) return;
-    const redraw = () => paintSketch(canvas, strokes);
+    const redraw = () => paintSketch(canvas, strokesRef.current);
     redraw();
     const frame = window.requestAnimationFrame(redraw);
     const observer = new ResizeObserver(redraw);
@@ -1147,6 +1154,11 @@ function SketchPad({ strokes, setStrokes }: { strokes: Stroke[]; setStrokes: (st
     const rect = event.currentTarget.getBoundingClientRect();
     return [((event.clientX - rect.left) / rect.width) * SKETCH_LOGICAL_WIDTH, ((event.clientY - rect.top) / rect.height) * SKETCH_LOGICAL_HEIGHT];
   }
+  function commit(next: Stroke[]) {
+    strokesRef.current = next;
+    setStrokes(next);
+    if (ref.current) paintSketch(ref.current, next);
+  }
   return (
     <div className="sketch-pad">
       <canvas
@@ -1157,33 +1169,63 @@ function SketchPad({ strokes, setStrokes }: { strokes: Stroke[]; setStrokes: (st
           event.preventDefault();
           event.currentTarget.setPointerCapture(event.pointerId);
           drawing.current = true;
-          setStrokes([...strokes, { color: color.current, points: [pos(event)] }]);
+          commit([...strokesRef.current, { color, width, points: [pos(event)] }]);
         }}
         onPointerMove={(event) => {
           if (!drawing.current) return;
           event.preventDefault();
-          const next = strokes.slice();
-          const last = next[next.length - 1];
-          if (!last) return;
-          last.points.push(pos(event));
-          setStrokes(next);
+          const next = strokesRef.current.map((stroke, index) => (index === strokesRef.current.length - 1 ? { ...stroke, points: [...stroke.points, pos(event)] } : stroke));
+          commit(next);
         }}
         onPointerUp={() => {
           drawing.current = false;
         }}
+        onPointerCancel={() => {
+          drawing.current = false;
+        }}
       />
-      <div className="row sketch-tools">
-        {['#ff5a6a', '#ffc857', '#5dffb0'].map((item) => (
-          <button key={item} className="icon-btn" style={{ background: item }} onClick={() => { color.current = item; }}>
-            ●
+      <div className="sketch-tools">
+        <div className="sketch-widths" data-testid="sketch-widths">
+          {[
+            [3, 'Thin'],
+            [6, 'Medium'],
+            [11, 'Thick'],
+          ].map(([size, label]) => (
+            <button
+              key={size}
+              type="button"
+              className={`sketch-width ${width === size ? 'on' : ''}`}
+              data-testid={`sketch-width-${size}`}
+              aria-label={String(label)}
+              aria-pressed={width === size}
+              onClick={() => setWidth(Number(size))}
+            >
+              <i style={{ width: Number(size) + 4, height: Number(size) + 4, background: color }} />
+            </button>
+          ))}
+        </div>
+        <div className="sketch-colors" data-testid="sketch-colors">
+          {SKETCH_COLORS.map((item) => (
+            <button
+              key={item}
+              type="button"
+              className={`sketch-swatch ${color === item ? 'on' : ''}`}
+              data-testid="sketch-swatch"
+              aria-label={item}
+              aria-pressed={color === item}
+              style={{ background: item }}
+              onClick={() => setColor(item)}
+            />
+          ))}
+        </div>
+        <div className="row">
+          <button className="icon-btn" onClick={() => commit(strokesRef.current.slice(0, -1))}>
+            Undo
           </button>
-        ))}
-        <button className="icon-btn" onClick={() => setStrokes(strokes.slice(0, -1))}>
-          Undo
-        </button>
-        <button className="icon-btn" onClick={() => setStrokes([])}>
-          Clear
-        </button>
+          <button className="icon-btn" onClick={() => commit([])}>
+            Clear
+          </button>
+        </div>
       </div>
     </div>
   );
