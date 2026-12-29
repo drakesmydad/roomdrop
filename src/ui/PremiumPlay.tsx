@@ -470,10 +470,12 @@ export function PremiumPlay({
               )}
               onSubmit={(targetId) => act({ kind: 'vote', targetId })}
               options={room.players
-                .filter((player) => player.id !== youId && play.night!.alive.includes(player.id))
+                .filter((player) => play.night!.alive.includes(player.id))
                 .map((player) => ({
                   id: player.id,
                   label: `${player.avatar} ${player.name}`,
+                  disabled: player.id === youId,
+                  note: player.id === youId ? '(you)' : undefined,
                   testId: 'vote-player',
                 }))}
             />
@@ -969,6 +971,8 @@ function SketchChain({
           options={room.players.map((player, index) => ({
             id: player.id,
             label: `Chain ${index + 1} · started by ${player.name}`,
+            disabled: player.id === (you?.playerId ?? ''),
+            note: player.id === (you?.playerId ?? '') ? '(your chain)' : undefined,
             testId: 'vote-player',
           }))}
         />

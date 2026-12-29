@@ -421,6 +421,8 @@ export class PremiumRuntime {
       return null;
     }
     if (this.play.phase === 'sketch-vote' && payload.kind === 'vote') {
+      if (payload.targetId === actorId) return 'You cannot vote for your own chain';
+      if (!players.some((player) => player.id === payload.targetId)) return 'Unknown chain';
       this.play.sketch.votes[actorId] = payload.targetId;
       this.play.submittedIds = Object.keys(this.play.sketch.votes);
       if (this.play.submittedIds.length >= players.length) this.finishSketch(players);
@@ -904,6 +906,8 @@ export class PremiumRuntime {
     }
     if (this.play.phase === 'night-vote' && payload.kind === 'vote') {
       if (!night.alive.includes(actorId)) return 'Spectators watch';
+      if (payload.targetId === actorId) return 'You cannot vote for yourself';
+      if (!night.alive.includes(payload.targetId)) return 'Pick someone still in the game';
       night.votes[actorId] = payload.targetId;
       this.play.submittedIds = Object.keys(night.votes);
       if (night.alive.every((id) => night.votes[id])) this.resolveDayVote(players);
@@ -1049,7 +1053,8 @@ export class PremiumRuntime {
       return true;
     }
     if (this.play.phase === 'sketch-vote') {
-      this.applySketch(bot.id, { kind: 'vote', targetId: pickOne(players, this.rng).id }, players, bot.id);
+      const others = players.filter((player) => player.id !== bot.id);
+      this.applySketch(bot.id, { kind: 'vote', targetId: pickOne(others, this.rng).id }, players, bot.id);
       return true;
     }
     return false;

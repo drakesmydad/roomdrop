@@ -83,7 +83,13 @@ async function playUntilLobby(page, shotName) {
     }
     if (await page.getByTestId('vote-player').count()) {
       const votes = page.getByTestId('vote-player');
-      if (await votes.first().isEnabled()) await votes.first().click({ timeout: 800 }).catch(() => {});
+      const n = await votes.count();
+      for (let j = 0; j < n; j += 1) {
+        if (await votes.nth(j).isEnabled()) {
+          await votes.nth(j).click({ timeout: 800 }).catch(() => {});
+          break;
+        }
+      }
       await clickIf(page, 'vote-submit');
     }
     await clickIf(page, 'skip-timer');
@@ -143,7 +149,17 @@ async function playUntilLobby(page, shotName) {
     await clickIf(page, 'rank-submit');
     await clickIf(page, 'night-dummy');
     await clickIf(page, 'night-target');
-    await clickIf(page, 'hot-guess');
+    if (await page.getByTestId('hot-guess').count()) {
+      const guesses = page.getByTestId('hot-guess');
+      const n = await guesses.count();
+      for (let j = 0; j < n; j += 1) {
+        if (await guesses.nth(j).isEnabled()) {
+          await guesses.nth(j).click({ timeout: 800 }).catch(() => {});
+          break;
+        }
+      }
+      await clickIf(page, 'vote-submit');
+    }
     await clickIf(page, 'continue');
     if (await page.getByTestId('scoreboard').count()) {
       if (!captured && shotName) await shot(page, shotName);

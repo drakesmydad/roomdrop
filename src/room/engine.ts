@@ -549,6 +549,8 @@ export class RoomEngine {
   private submitHotVote(actorId: string, targetId: string): string | null {
     if (this.room.phase !== 'hot-vote' || !this.room.hot) return 'Not voting yet';
     const ids = this.room.players.map((player) => player.id);
+    if (this.room.hot.votes[actorId]) return 'Vote already locked';
+    if (actorId === targetId) return 'You cannot vote for yourself';
     if (!canHotVote(actorId, targetId, ids)) return 'Pick someone else in the room';
     this.room.hot.votes[actorId] = targetId;
     this.room.hot.votedIds = Object.keys(this.room.hot.votes);
@@ -565,6 +567,8 @@ export class RoomEngine {
   private submitHotGuess(actorId: string, targetId: string): string | null {
     if (this.room.phase !== 'hot-guess' || !this.room.hot) return 'No guess right now';
     if (actorId !== this.room.hot.winnerId) return 'Only the Hot Seat winner guesses';
+    if (targetId === actorId) return 'Pick someone else';
+    if (!this.room.players.some((player) => player.id === targetId)) return 'Unknown player';
     this.room.hot.guessId = targetId;
     this.finishHot();
     return null;

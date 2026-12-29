@@ -57,11 +57,11 @@ for (const page of [host, guestCode, guestLink]) {
   if (await page.getByTestId('how-to-card').count()) await page.getByTestId('howto-gotit').click();
 }
 
-await host.getByTestId('vote-player').first().click();
+await host.locator('[data-testid="vote-player"]:not([disabled])').first().click();
 await host.getByTestId('vote-submit').click();
-await guestCode.getByTestId('vote-player').first().click();
+await guestCode.locator('[data-testid="vote-player"]:not([disabled])').first().click();
 await guestCode.getByTestId('vote-submit').click();
-await guestLink.getByTestId('vote-player').first().click();
+await guestLink.locator('[data-testid="vote-player"]:not([disabled])').first().click();
 await guestLink.getByTestId('vote-submit').click();
 await host.getByTestId('hot-reveal').waitFor({ timeout: 15000 });
 

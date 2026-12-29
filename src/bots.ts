@@ -84,7 +84,7 @@ export function botHotVote(room: PublicRoom, botId: string, rng: Rng): string {
   const others = room.players.filter((player) => player.id !== botId);
   const humans = others.filter((player) => !player.isBot);
   if (humans.length && rng() > 0.4) return pickOne(humans, rng).id;
-  return pickOne(others, rng).id;
+  return pickOne(others.length ? others : room.players.filter((player) => player.id !== botId), rng).id;
 }
 
 export function botHotGuess(room: PublicRoom, winnerId: string, rng: Rng): string {

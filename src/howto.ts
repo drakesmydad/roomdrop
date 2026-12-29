@@ -13,7 +13,7 @@ const STEPS: Record<GameId, [string, string, string]> = {
     'There is one round per player, each with a new question. Lies earn points when friends fall for them.',
   ],
   hot: [
-    'Secretly vote on which friend fits the prompt best.',
+    'Secretly vote on which friend fits the prompt best. You cannot vote for yourself.',
     'The winner lands in the Hot Seat.',
     'If they guess who voted for them, they steal bonus points!',
   ],

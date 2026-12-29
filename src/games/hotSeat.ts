@@ -56,5 +56,5 @@ export function scoreHotRound(
 }
 
 export function canHotVote(voterId: string, targetId: string, playerIds: string[]): boolean {
-  return playerIds.includes(targetId) && playerIds.includes(voterId);
+  return voterId !== targetId && playerIds.includes(targetId) && playerIds.includes(voterId);
 }

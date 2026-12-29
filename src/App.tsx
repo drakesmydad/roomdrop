@@ -704,10 +704,9 @@ function PlayScreen(props: {
       {room.phase === 'hot-vote' && room.hot && (
         <VotePlayers
           title={room.hot.prompt}
-          hint="Secretly tap the friend who fits this prompt best."
+          hint="Secretly tap the friend who fits this prompt best. You cannot vote for yourself."
           room={room}
           youId={youId}
-          allowSelf
           voted={Boolean(room.hot.votes[youId])}
           onVote={(id) => session.act({ type: 'submitHotVote', targetId: id })}
         />
@@ -745,13 +744,23 @@ function PlayScreen(props: {
           <h2>Who voted for you?</h2>
           <div className="banner">Guess ONE person who voted for you to earn +150 bonus pts.</div>
           {room.hot.winnerId === youId ? (
-            room.players
-              .filter((player) => player.id !== youId)
-              .map((player) => (
-                <button key={player.id} className="vote-btn" data-testid="hot-guess" onClick={() => session.act({ type: 'submitHotGuess', targetId: player.id })}>
-                  {player.avatar} {player.name}
-                </button>
-              ))
+            <VotePick
+              locked={Boolean(room.hot.guessId)}
+              waitingOn={[]}
+              submitLabel="Submit guess"
+              onSubmit={(targetId) => session.act({ type: 'submitHotGuess', targetId })}
+              options={room.players.map((player) => ({
+                id: player.id,
+                label: (
+                  <>
+                    <span>{player.avatar}</span> <strong>{player.name}</strong>
+                  </>
+                ),
+                disabled: player.id === youId,
+                note: player.id === youId ? '(you)' : undefined,
+                testId: 'hot-guess',
+              }))}
+            />
           ) : (
             <p className="muted">The Hot Seat winner is guessing…</p>
           )}
@@ -1054,7 +1063,6 @@ function VotePlayers({
   room,
   youId,
   voted,
-  allowSelf,
   onVote,
   realQuestion,
   answers,
@@ -1067,7 +1075,6 @@ function VotePlayers({
   room: PublicRoom;
   youId: string;
   voted: boolean;
-  allowSelf?: boolean;
   onVote: (id: string) => void;
   realQuestion?: string;
   answers?: Record<string, string>;
@@ -1095,17 +1102,17 @@ function VotePlayers({
           youId,
         )}
         onSubmit={onVote}
-        options={room.players
-          .filter((player) => allowSelf || player.id !== youId)
-          .map((player) => ({
-            id: player.id,
-            label: (
-              <>
-                <span>{player.avatar}</span> <strong>{player.name}</strong>
-              </>
-            ),
-            testId: 'vote-player',
-          }))}
+        options={room.players.map((player) => ({
+          id: player.id,
+          label: (
+            <>
+              <span>{player.avatar}</span> <strong>{player.name}</strong>
+            </>
+          ),
+          disabled: player.id === youId,
+          note: player.id === youId ? '(you)' : undefined,
+          testId: 'vote-player',
+        }))}
       />
     </section>
   );

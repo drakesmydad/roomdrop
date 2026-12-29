@@ -55,7 +55,7 @@ async function playOdd(page) {
   }
 
   await waitFor(page, '[data-testid="vote-player"]');
-  await page.getByTestId('vote-player').first().click();
+  await page.locator('[data-testid="vote-player"]:not([disabled])').first().click();
   await page.getByTestId('vote-submit').click();
 
   for (let i = 0; i < 20; i += 1) {
@@ -125,7 +125,7 @@ async function playHot(page) {
   await page.getByTestId('start-round').click();
   await dismissHowTo(page);
   await waitFor(page, '[data-testid="vote-player"]');
-  await page.getByTestId('vote-player').first().click();
+  await page.locator('[data-testid="vote-player"]:not([disabled])').first().click();
   await page.getByTestId('vote-submit').click();
   for (let i = 0; i < 25; i += 1) {
     if (await page.getByTestId('hot-reveal').count()) break;
@@ -139,6 +139,7 @@ async function playHot(page) {
     if (await page.getByTestId('scoreboard').count()) break;
     if (await page.getByTestId('hot-guess').count()) {
       await page.getByTestId('hot-guess').first().click();
+      await page.getByTestId('vote-submit').click();
     }
     await page.waitForTimeout(400);
   }
