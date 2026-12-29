@@ -14,8 +14,14 @@ export class GameSession {
   you: PrivateView | null = null;
   error: string | null = null;
   connecting = false;
+  joinCode = '';
+  hostOnline = false;
   isHost = false;
   playerId = '';
+  private reconnecting = false;
+  private guestName = '';
+  private guestAvatar = '🦊';
+  private welcomeTimer: number | null = null;
   private engine: RoomEngine | null = null;
   private hostPeer: PeerHostTransport | null = null;
   private guest: PeerGuestTransport | WebSocketTransport | null = null;
@@ -72,10 +78,14 @@ export class GameSession {
       this.hostPeer = new PeerHostTransport(code);
       this.hostPeer.onMessage((message, from) => this.onHostMessage(message as ClientMessage, from));
       await this.hostPeer.connect();
+      this.hostOnline = true;
     } catch (err) {
+      this.hostOnline = false;
       this.error = demo
         ? null
-        : `Live phones need PeerJS. Local + bots still work. (${err instanceof Error ? err.message : 'offline'})`;
+        : err instanceof Error
+          ? err.message
+          : 'Friends cannot join until the room is online. Retry hosting.';
     }
 
     this.connecting = false;
@@ -89,31 +99,64 @@ export class GameSession {
     this.connecting = true;
     this.error = null;
     this.isHost = false;
-    this.playerId = playerId || uid('p');
+    this.joinCode = code.toUpperCase();
+    this.guestName = name;
+    this.guestAvatar = avatar;
+    this.playerId = playerId || this.playerId || uid('p');
     this.emit();
     try {
+      this.guest?.close();
       if (preferredTransport() === 'ws' && import.meta.env.VITE_WS_URL) {
-        this.guest = new WebSocketTransport(import.meta.env.VITE_WS_URL, code, 'guest');
+        this.guest = new WebSocketTransport(import.meta.env.VITE_WS_URL, this.joinCode, 'guest');
       } else {
-        this.guest = new PeerGuestTransport(code.toUpperCase());
+        this.guest = new PeerGuestTransport(this.joinCode);
       }
       this.guest.onMessage((message) => this.onGuestMessage(message as HostMessage));
-      this.guest.onClose(() => {
-        this.error = 'Disconnected — trying to hold your seat.';
-        this.emit();
-        window.setTimeout(() => {
-          void this.joinRoom(code, name, avatar, this.playerId);
-        }, 1200);
-      });
+      this.guest.onClose(() => this.handleGuestDrop());
       await this.guest.connect();
       this.guest.send({ type: 'hello', player: { id: this.playerId, name, avatar } });
-      saveSession({ room: code.toUpperCase(), playerId: this.playerId, name, avatar, isHost: false });
+      saveSession({ room: this.joinCode, playerId: this.playerId, name, avatar, isHost: false });
+      await this.waitForWelcome(12000);
+      if (!this.room) {
+        throw new Error(`No room with that code (${this.joinCode}). Ask the host to keep RoomDrop open and try again.`);
+      }
       sfx.join();
     } catch (err) {
       this.error = err instanceof Error ? err.message : 'Could not join that room';
+      this.room = null;
+      this.guest?.close();
     }
     this.connecting = false;
     this.emit();
+  }
+
+  private waitForWelcome(ms: number): Promise<void> {
+    if (this.room) return Promise.resolve();
+    return new Promise((resolve) => {
+      const started = Date.now();
+      const tick = () => {
+        if (this.room || Date.now() - started >= ms) {
+          resolve();
+          return;
+        }
+        this.guest?.send({ type: 'hello', player: { id: this.playerId, name: this.guestName, avatar: this.guestAvatar } });
+        this.welcomeTimer = window.setTimeout(tick, 700);
+      };
+      tick();
+    });
+  }
+
+  private handleGuestDrop(): void {
+    if (this.isHost || this.reconnecting || !this.joinCode) return;
+    this.reconnecting = true;
+    this.error = 'Connection dropped. Reconnecting…';
+    this.emit();
+    window.setTimeout(() => {
+      void this.joinRoom(this.joinCode, this.guestName, this.guestAvatar, this.playerId).finally(() => {
+        this.reconnecting = false;
+        this.emit();
+      });
+    }, 900);
   }
 
   act(action: RoomAction): void {
@@ -139,6 +182,11 @@ export class GameSession {
     this.engine = null;
     this.room = null;
     this.you = null;
+    this.joinCode = '';
+    this.hostOnline = false;
+    this.connecting = false;
+    this.reconnecting = false;
+    if (this.welcomeTimer) window.clearTimeout(this.welcomeTimer);
     saveSession(null);
     this.emit();
   }

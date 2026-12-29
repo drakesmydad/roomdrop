@@ -13,7 +13,7 @@ import { session } from './session';
 import { loadPersist, loadSession, savePersist } from './storage';
 import type { GameId, Pack, Player, PublicRoom } from './types';
 
-type Screen = 'home' | 'packs' | 'builder' | 'play';
+type Screen = 'home' | 'packs' | 'builder' | 'joining' | 'play';
 type Sheet = 'menu' | 'games' | 'settings' | 'howto' | 'pass' | 'guidelines' | null;
 
 const GAME_META = Object.fromEntries(GAME_CATALOG.map((game) => [game.id, { name: game.name, theme: game.theme }])) as Record<
@@ -114,8 +114,9 @@ export default function App() {
 
   async function startJoin() {
     persistName();
+    setScreen('joining');
     await session.joinRoom(code, displayName === 'You' ? 'Guest' : displayName, avatar);
-    setScreen('play');
+    if (session.room) setScreen('play');
   }
 
   function toggleMute() {
@@ -139,6 +140,67 @@ export default function App() {
       setPendingStart(false);
       session.act({ type: 'startRound' });
     }
+  }
+
+  useEffect(() => {
+    if (!session.isHost || !room) return;
+    let lock: WakeLockSentinel | null = null;
+    const request = async () => {
+      try {
+        lock = (await navigator.wakeLock?.request('screen')) ?? null;
+      } catch {
+        lock = null;
+      }
+    };
+    void request();
+    const onVis = () => {
+      if (document.visibilityState === 'visible') void request();
+    };
+    document.addEventListener('visibilitychange', onVis);
+    return () => {
+      document.removeEventListener('visibilitychange', onVis);
+      void lock?.release();
+    };
+  }, [room, session.isHost]);
+
+  if (screen === 'joining' || (screen === 'play' && !room && !session.isHost)) {
+    return (
+      <div className={`app ${theme}`}>
+        <header className="topbar spread">
+          <div className="brand">
+            ROOM<span>DROP</span>
+          </div>
+        </header>
+        <section className="card stack center" data-testid={session.connecting ? 'join-connecting' : 'join-error'}>
+          {session.connecting ? (
+            <>
+              <div className="spinner" aria-hidden="true" />
+              <h2>Connecting to {code || session.joinCode}…</h2>
+              <p className="muted">Hang on while we find the host.</p>
+            </>
+          ) : (
+            <>
+              <h2>Couldn’t join</h2>
+              <p>{session.error || 'No room with that code.'}</p>
+              <p className="muted">Ask the host to keep RoomDrop open with the screen on. Same Wi-Fi helps, but the host must stay on the lobby.</p>
+              <button className="btn" data-testid="join-retry" onClick={() => void startJoin()}>
+                Retry
+              </button>
+              <button
+                className="btn ghost"
+                data-testid="join-back"
+                onClick={() => {
+                  session.leave();
+                  setScreen('home');
+                }}
+              >
+                Back
+              </button>
+            </>
+          )}
+        </section>
+      </div>
+    );
   }
 
   if (screen === 'play' && room) {
@@ -406,6 +468,13 @@ function PlayScreen(props: {
       </header>
 
       {props.error ? <div className="notice">{props.error}</div> : null}
+      {isHost && room.phase === 'lobby' ? (
+        <div className="notice" data-testid="host-online">
+          {session.hostOnline
+            ? 'Keep this screen open so friends can join.'
+            : 'Friends cannot join yet. Room service is offline — leave and host again.'}
+        </div>
+      ) : null}
       {step ? <div className="step-pill" data-testid="step-pill">{step}</div> : null}
 
       {room.phase === 'lobby' && (
