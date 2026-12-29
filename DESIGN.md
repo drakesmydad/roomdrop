@@ -15,7 +15,7 @@ Solo playtesting uses **+ Add Bot** or **Try Solo (Play with Bots)**.
 ## Games
 
 Free:
-- **Odd One Out** — secret word, faker, last-chance steal.
+- **Odd One Out** — secret question, twisted imposter question, bonus guess.
 - **Fake It** — trivia lies and fill-in-the-blank.
 - **Hot Seat** — secret most-likely votes.
 

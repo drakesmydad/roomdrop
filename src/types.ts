@@ -15,11 +15,14 @@ export type GameId =
 
 export type PackTier = 'free' | 'host';
 
-export interface WordPair {
-  word: string;
-  decoy: string;
+export interface QuestionPair {
+  question: string;
+  imposterQuestion: string;
   category: string;
 }
+
+/** @deprecated Use QuestionPair. Kept so older imports still type-check during the question rewrite. */
+export type WordPair = QuestionPair;
 
 export interface FakePrompt {
   kind: 'trivia' | 'blank';
@@ -35,7 +38,7 @@ export interface Pack {
   tier: PackTier;
   adult?: boolean;
   custom?: boolean;
-  odd: WordPair[];
+  odd: QuestionPair[];
   fake: FakePrompt[];
   hot: string[];
 }
@@ -50,10 +53,8 @@ export interface Player {
 }
 
 export interface OddTwists {
-  decoy: boolean;
   doubleImposter: boolean;
   chaos: boolean;
-  textClues: boolean;
 }
 
 export interface OddRoleCard {
@@ -66,8 +67,8 @@ export interface OddRoleCard {
 }
 
 export interface OddAssignment {
-  secretWord: string;
-  decoyWord: string;
+  realQuestion: string;
+  imposterQuestion: string;
   category: string;
   noImposter: boolean;
   imposterIds: string[];
@@ -264,7 +265,8 @@ export interface OddPublic {
   tally?: VoteTally;
   revealedImposterIds?: string[];
   noImposter?: boolean;
-  secretWord?: string;
+  realQuestion?: string;
+  imposterQuestion?: string;
   lastGuess?: string | null;
   steal?: boolean;
   scoreDeltas?: Record<string, number>;

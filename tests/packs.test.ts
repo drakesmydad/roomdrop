@@ -12,13 +12,13 @@ describe('packs and safety', () => {
       blurb: 'Our jokes',
       tier: 'free',
       custom: true,
-      odd: [{ word: 'Pizza', decoy: 'Calzone', category: 'Food' }],
+      odd: [{ question: "What's your favorite food?", imposterQuestion: "What's a food you have not eaten in a year?", category: 'Food' }],
       fake: [{ kind: 'trivia', prompt: 'Mayor was a ____', answer: 'cat' }],
       hot: ['Who brought snacks?'],
     };
     const decoded = decodePack(encodePack(pack));
     expect(decoded.name).toBe(pack.name);
-    expect(decoded.odd[0]?.decoy).toBe('Calzone');
+    expect(decoded.odd[0]?.imposterQuestion).toBe("What's a food you have not eaten in a year?");
     expect(decoded.fake[0]?.answer).toBe('cat');
     expect(decoded.hot[0]).toBe('Who brought snacks?');
   });

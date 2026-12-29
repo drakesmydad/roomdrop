@@ -1,5 +1,5 @@
 import { STARTER_PACKS } from './data';
-import type { FakePrompt, GameId, Pack, WordPair } from '../types';
+import type { FakePrompt, GameId, Pack, QuestionPair } from '../types';
 
 export { STARTER_PACKS, AVATARS, BOT_ROSTER } from './data';
 export { encodePack, decodePack, sharePackUrl } from './codec';
@@ -14,7 +14,7 @@ export function packsByIds(ids: string[], custom: Pack[]): Pack[] {
   return selected.length > 0 ? selected : [STARTER_PACKS[0]!];
 }
 
-export function collectOdd(packs: Pack[]): WordPair[] {
+export function collectOdd(packs: Pack[]): QuestionPair[] {
   return packs.flatMap((pack) => pack.odd);
 }
 
@@ -39,7 +39,7 @@ export function emptyCustomPack(): Pack {
     blurb: 'Homemade chaos',
     tier: 'free',
     custom: true,
-    odd: [{ word: 'Secret', decoy: 'Decoy', category: 'Custom' }],
+    odd: [{ question: "What's your favorite snack?", imposterQuestion: "What's a snack you secretly dislike?", category: 'Custom' }],
     fake: [{ kind: 'blank', prompt: 'The group chat exploded because ____.', lies: ['someone sent a voice note'] }],
     hot: ['Who is most likely to start this pack?'],
   };

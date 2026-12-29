@@ -3,8 +3,25 @@ import { pickLie } from './games/fakeIt';
 import { pickOne, type Rng } from './rng';
 import type { FakePrompt, OddRoleCard, Player, PublicRoom } from './types';
 
-const ODD_CLUES_CREW = ['classic', 'weekend', 'iconic', 'loud', 'snack', 'radio', 'groupchat', 'tailgate', 'neon', 'pocket'];
-const ODD_CLUES_IMP = ['maybe', 'popular', 'nearby', 'similar', 'vibes', 'kinda', 'famous', 'usual', 'close', 'round'];
+const ODD_ANSWERS: Record<string, string[]> = {
+  Food: ['pizza', 'tacos', 'ramen', 'pancakes', 'nachos', 'sushi'],
+  Drinks: ['iced coffee', 'lemonade', 'boba', 'hot chocolate', 'sparkling water'],
+  Animals: ['dog', 'cat', 'otter', 'penguin', 'red panda'],
+  Travel: ['japan', 'italy', 'a beach town', 'the mountains'],
+  Places: ['the library', 'a rooftop', 'the park', 'a quiet cafe'],
+  Hobbies: ['cooking', 'hiking', 'video games', 'painting', 'karaoke'],
+  School: ['art', 'history', 'science', 'gym'],
+  Work: ['barista', 'designer', 'teacher', 'coach'],
+  Movies: ['spirited away', 'the dark knight', 'paddington', 'mean girls'],
+  Music: ['mr brightside', 'since u been gone', 'hey ya', 'toxic'],
+  Sports: ['basketball', 'soccer', 'tennis', 'swimming'],
+  People: ['keanu reeves', 'beyonce', 'pedro pascal', 'zendaya'],
+  TV: ['the office', 'avatar', 'friends', 'spongebob'],
+  Tech: ['flip phone', 'ipod', 'game boy'],
+  Style: ['scrunchie', 'low rise jeans', 'frosted tips'],
+  Dating: ['coffee walk', 'mini golf', 'a picnic', 'bowling'],
+  Custom: ['pizza', 'the beach', 'my dog'],
+};
 
 const FAKE_LINES = [
   'a haunted Roomba with tenure',
@@ -29,9 +46,7 @@ export function nextBotIdentity(existing: Player[]): { name: string; avatar: str
 }
 
 export function botClue(card: OddRoleCard | undefined, rng: Rng): string {
-  const pool = card?.role === 'imposter' && !card.decoy ? ODD_CLUES_IMP : ODD_CLUES_CREW;
-  const hint = card?.display && card.display !== "YOU'RE THE ODD ONE OUT" ? card.display.split(' ')[0] : '';
-  if (hint && rng() > 0.45) return hint.slice(0, 12).toLowerCase();
+  const pool = ODD_ANSWERS[card?.category ?? ''] ?? ODD_ANSWERS.Custom!;
   return pickOne(pool, rng);
 }
 
@@ -82,8 +97,7 @@ export function botHotGuess(room: PublicRoom, winnerId: string, rng: Rng): strin
   return pickOne(others, rng).id;
 }
 
-export function botOddGuess(secret: string, decoy: string, rng: Rng): string {
-  if (rng() > 0.55) return secret;
-  if (rng() > 0.5) return decoy;
-  return pickOne(['pizza', 'the vibes', 'my cousin', 'touchdown'], rng);
+export function botOddGuess(realQuestion: string, imposterQuestion: string, rng: Rng): string {
+  if (rng() > 0.35) return realQuestion;
+  return imposterQuestion;
 }

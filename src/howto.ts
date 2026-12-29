@@ -3,9 +3,9 @@ import { gameInfo } from './games/catalog';
 
 const STEPS: Record<GameId, [string, string, string]> = {
   odd: [
-    'Hold your card to see the secret word — one player is faking it.',
-    'Everyone gives a 1-word clue without making it too obvious.',
-    'Vote out the fake! If caught, they get 1 guess to steal the win.',
+    'Hold to see YOUR question. Most people share one question. The faker gets a twisted one.',
+    'Type a short answer. Hold again anytime if you forget your question.',
+    'The real question appears. Read every answer, then vote. A caught faker can guess the real question for bonus points.',
   ],
   fake: [
     'Read the weird prompt and type a fake answer that sounds real.',
@@ -28,8 +28,8 @@ const STEPS: Record<GameId, [string, string, string]> = {
     'Watch the chains fall apart and vote for the funniest one.',
   ],
   dial: [
-    'One clue-giver sees a hidden spot on a spectrum.',
-    'They type a clue. Everyone else drags the dial to guess.',
+    'The clue-giver sees a needle on a half-circle dial.',
+    'They type a clue. Everyone else drags the needle to guess.',
     'Closer guesses score more. A bullseye is within 5.',
   ],
   herd: [

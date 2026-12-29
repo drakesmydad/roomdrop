@@ -1,4 +1,12 @@
-import type { Pack } from '../types';
+import type { Pack, QuestionPair } from '../types';
+
+function normalizeOddPair(pair: QuestionPair | { word?: string; decoy?: string; question?: string; imposterQuestion?: string; category?: string }): QuestionPair {
+  return {
+    question: pair.question || ('word' in pair ? pair.word : '') || 'Question',
+    imposterQuestion: pair.imposterQuestion || ('decoy' in pair ? pair.decoy : '') || 'Imposter question',
+    category: pair.category || 'Custom',
+  };
+}
 
 const PREFIX = 'RD1.';
 
@@ -49,7 +57,7 @@ export function decodePack(code: string): Pack {
     tier: 'free',
     adult: Boolean(data.adult),
     custom: true,
-    odd: data.odd,
+    odd: (data.odd as Array<QuestionPair & { word?: string; decoy?: string }>).map((pair) => normalizeOddPair(pair)),
     fake: data.fake,
     hot: data.hot,
   };

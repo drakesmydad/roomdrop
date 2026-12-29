@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState } from 'react';
-import { EMOJI_KEYS } from '../games/content';
-import { RANK_POSITION_POINTS, rankMarks, scoreRank } from '../games/premiumLogic';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { EMOJI_CATEGORIES, searchEmojis } from '../games/emojiCatalog';
+import { RANK_POSITION_POINTS, rankGuesstimates, rankMarks, scoreRank } from '../games/premiumLogic';
 import { session } from '../session';
 import type { PlayPayload, PrivateView, PublicRoom, Stroke } from '../types';
+import { DialFace } from './DialFace';
 
 export function PremiumPlay({
   room,
@@ -30,6 +31,8 @@ export function PremiumPlay({
   const [truths, setTruths] = useState(['', '', '']);
   const [answers, setAnswers] = useState<Record<string, string>>({});
   const [emojis, setEmojis] = useState<string[]>([]);
+  const [emojiCat, setEmojiCat] = useState(EMOJI_CATEGORIES[0]!.id);
+  const [emojiQuery, setEmojiQuery] = useState('');
   const [order, setOrder] = useState<string[]>([]);
   const [strokes, setStrokes] = useState<Stroke[]>([]);
   const [chainStep, setChainStep] = useState(0);
@@ -38,6 +41,7 @@ export function PremiumPlay({
     setDraft('');
     setNum('');
     setEmojis([]);
+    setEmojiQuery('');
     setStrokes([]);
     setTruths(['', '', '']);
     setAnswers({});
@@ -170,41 +174,62 @@ export function PremiumPlay({
 
       {play.game === 'dial' && play.dial ? (
         <>
-          <h3>
-            {play.dial.left} ↔ {play.dial.right}
-          </h3>
           {play.phase === 'dial-clue' && play.dial.clueGiverId === youId ? (
             <>
-              <p>Hidden target: {you?.play?.dial?.target}</p>
-              <input className="field" data-testid="dial-clue" value={draft} onChange={(event) => setDraft(event.target.value)} />
+              <p className="small">You see the target. Type a clue that points to that spot.</p>
+              <DialFace left={play.dial.left} right={play.dial.right} value={you?.play?.dial?.target ?? 50} />
+              <input className="field" data-testid="dial-clue" value={draft} onChange={(event) => setDraft(event.target.value)} placeholder="Your clue" />
               <button className="btn" onClick={() => act({ kind: 'text', text: draft })}>
                 Send clue
               </button>
             </>
           ) : null}
-          {play.phase === 'dial-clue' && play.dial.clueGiverId !== youId ? <p>Waiting for {nameOf(play.dial.clueGiverId)}…</p> : null}
+          {play.phase === 'dial-clue' && play.dial.clueGiverId !== youId ? (
+            <>
+              <p className="small">Wait for the clue. The needle stays hidden until then.</p>
+              <DialFace left={play.dial.left} right={play.dial.right} value={50} />
+              <p>Waiting for {nameOf(play.dial.clueGiverId)}…</p>
+            </>
+          ) : null}
           {play.phase === 'dial-guess' ? (
             <>
               <p>Clue: {play.dial.clue}</p>
               {play.dial.clueGiverId !== youId ? (
                 <>
+                  <p className="small">Drag the needle to your guess, then lock it.</p>
+                  <DialFace left={play.dial.left} right={play.dial.right} value={dial} interactive={!submitted} onChange={setDial} />
                   <input className="dial" data-testid="dial-slider" type="range" min={0} max={100} value={dial} onChange={(event) => setDial(Number(event.target.value))} />
-                  <p className="center">{dial}</p>
                   <button className="btn" disabled={submitted} onClick={() => act({ kind: 'dial', value: dial })}>
                     Lock guess
                   </button>
                 </>
               ) : (
-                <p>Waiting for guesses…</p>
+                <>
+                  <p className="small">Watch the guesses come in. Your clue is locked.</p>
+                  <DialFace left={play.dial.left} right={play.dial.right} value={you?.play?.dial?.target ?? 50} />
+                  <p>Waiting for guesses…</p>
+                </>
               )}
             </>
           ) : null}
           {play.phase === 'dial-reveal' ? (
             <div data-testid="premium-reveal">
+              <p className="small">Gold needle is the target. Dots are each guess.</p>
+              <DialFace
+                left={play.dial.left}
+                right={play.dial.right}
+                value={play.dial.target ?? 50}
+                marks={Object.entries(play.dial.guesses).map(([id, value], index) => ({
+                  value,
+                  label: nameOf(id),
+                  color: ['#5dffb0', '#5b8cff', '#ff4fd8', '#ffc857', '#ff8b98'][index % 5]!,
+                }))}
+              />
               <p>Target was {play.dial.target}</p>
               {Object.entries(play.dial.guesses).map(([id, value]) => (
                 <p key={id}>
                   {nameOf(id)} guessed {value}
+                  {play.scoreDeltas ? ` · +${play.scoreDeltas[id] ?? 0}` : ''}
                 </p>
               ))}
             </div>
@@ -254,9 +279,26 @@ export function PremiumPlay({
               ))
             : null}
           {play.phase === 'guess-reveal' ? (
-            <div data-testid="premium-reveal">
-              <p>Answer: {play.guess.answer}</p>
-              <p className="small muted">{play.guess.note}</p>
+            <div className="stack" data-testid="premium-reveal">
+              <div className="rank-card real" data-testid="guess-answer">
+                <div className="kicker">Real answer</div>
+                <h3>{play.guess.answer}</h3>
+                <p className="small muted">{play.guess.note}</p>
+              </div>
+              {rankGuesstimates(play.guess.answer ?? 0, play.guess.guesses).map((row, index) => {
+                const player = room.players.find((item) => item.id === row.id);
+                return (
+                  <div key={row.id} className="score-row" data-testid="guess-rank-row">
+                    <span>
+                      {index + 1}. {player?.avatar} {player?.name ?? 'Player'}
+                      <div className="small muted">
+                        Guessed {row.guess} · {row.off} away
+                      </div>
+                    </span>
+                    <strong>+{play.scoreDeltas?.[row.id] ?? 0}</strong>
+                  </div>
+                );
+              })}
             </div>
           ) : null}
         </>
@@ -348,20 +390,16 @@ export function PremiumPlay({
         <>
           <p className="small muted">{play.emoji.category}</p>
           {play.phase === 'emoji-clue' && play.emoji.clueGiverId === youId ? (
-            <>
-              <h3>{you?.play?.emoji?.title}</h3>
-              <p>{emojis.join(' ') || 'Tap up to 8 emojis'}</p>
-              <div className="emoji-grid">
-                {EMOJI_KEYS.map((emoji) => (
-                  <button key={emoji} className="emoji-key" onClick={() => setEmojis((prev) => (prev.length < 8 ? [...prev, emoji] : prev))}>
-                    {emoji}
-                  </button>
-                ))}
-              </div>
-              <button className="btn" data-testid="emoji-submit" onClick={() => act({ kind: 'emoji', emojis })}>
-                Send clue
-              </button>
-            </>
+            <EmojiPicker
+              title={you?.play?.emoji?.title ?? 'Secret title'}
+              emojis={emojis}
+              setEmojis={setEmojis}
+              category={emojiCat}
+              setCategory={setEmojiCat}
+              query={emojiQuery}
+              setQuery={setEmojiQuery}
+              onSend={() => act({ kind: 'emoji', emojis })}
+            />
           ) : null}
           {play.phase === 'emoji-guess' ? (
             <>
@@ -463,6 +501,95 @@ export function PremiumPlay({
         </button>
       ) : null}
     </section>
+  );
+}
+
+function EmojiPicker({
+  title,
+  emojis,
+  setEmojis,
+  category,
+  setCategory,
+  query,
+  setQuery,
+  onSend,
+}: {
+  title: string;
+  emojis: string[];
+  setEmojis: (emojis: string[] | ((prev: string[]) => string[])) => void;
+  category: string;
+  setCategory: (id: string) => void;
+  query: string;
+  setQuery: (value: string) => void;
+  onSend: () => void;
+}) {
+  const visible = useMemo(() => {
+    if (query.trim()) return searchEmojis(query);
+    return EMOJI_CATEGORIES.find((item) => item.id === category)?.items ?? [];
+  }, [category, query]);
+
+  return (
+    <>
+      <h3>{title}</h3>
+      <div className="emoji-picked" data-testid="emoji-picked">
+        {emojis.length === 0 ? <span className="muted">Tap up to 8 emojis. Tap a pick to remove it.</span> : null}
+        {emojis.map((emoji, index) => (
+          <button
+            key={`${emoji}-${index}`}
+            className="emoji-chip"
+            data-testid="emoji-picked-item"
+            onClick={() => setEmojis((prev) => prev.filter((_, itemIndex) => itemIndex !== index))}
+          >
+            {emoji}
+          </button>
+        ))}
+      </div>
+      <div className="row">
+        <button className="icon-btn" data-testid="emoji-backspace" onClick={() => setEmojis((prev) => prev.slice(0, -1))}>
+          ⌫ Back
+        </button>
+        <button className="icon-btn" data-testid="emoji-clear" onClick={() => setEmojis([])}>
+          Clear
+        </button>
+      </div>
+      <input
+        className="field"
+        data-testid="emoji-search"
+        value={query}
+        onChange={(event) => setQuery(event.target.value)}
+        placeholder="Search pizza, cat, flag…"
+      />
+      <div className="emoji-tabs" data-testid="emoji-tabs">
+        {EMOJI_CATEGORIES.map((item) => (
+          <button
+            key={item.id}
+            className={`emoji-tab ${!query && category === item.id ? 'on' : ''}`}
+            data-testid={`emoji-tab-${item.id}`}
+            onClick={() => {
+              setQuery('');
+              setCategory(item.id);
+            }}
+          >
+            {item.label}
+          </button>
+        ))}
+      </div>
+      <div className="emoji-grid" data-testid="emoji-grid">
+        {visible.map((item) => (
+          <button
+            key={`${item.emoji}-${item.name}`}
+            className="emoji-key"
+            title={item.name}
+            onClick={() => setEmojis((prev) => (prev.length < 8 ? [...prev, item.emoji] : prev))}
+          >
+            {item.emoji}
+          </button>
+        ))}
+      </div>
+      <button className="btn" data-testid="emoji-submit" disabled={emojis.length === 0} onClick={onSend}>
+        Send clue
+      </button>
+    </>
   );
 }
 

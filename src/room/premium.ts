@@ -369,7 +369,7 @@ export class PremiumRuntime {
       game: 'dial',
       phase: 'dial-clue',
       step: 'Step 1 of 3 · Give a clue',
-      instruction: 'Only the clue-giver sees the hidden target. Type a clue that points to it.',
+      instruction: 'The clue-giver sees the needle. Everyone else waits for the clue.',
       submittedIds: [],
       dial: { left: card.left, right: card.right, clueGiverId, guesses: {} },
     };
@@ -384,7 +384,7 @@ export class PremiumRuntime {
       dial.clue = sanitizeText(payload.text, this.familyFilter());
       this.play.phase = 'dial-guess';
       this.play.step = 'Step 2 of 3 · Guess the dial';
-      this.play.instruction = 'Drag the dial to where you think the hidden target is.';
+      this.play.instruction = 'Drag the needle to where you think the target is.';
       return null;
     }
     if (this.play.phase === 'dial-guess' && payload.kind === 'dial') {

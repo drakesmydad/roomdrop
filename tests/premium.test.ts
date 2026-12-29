@@ -8,6 +8,7 @@ import {
   rankMarks,
   scoreBlitz,
   scoreDial,
+  rankGuesstimates,
   scoreGuesstimate,
   scoreHerd,
   scoreNight,
@@ -50,6 +51,14 @@ describe('premium games', () => {
     const result = scoreHerd({ a: 'Eggs', b: 'egg', c: 'toast' }, true);
     expect(result.deltas.a).toBe(100);
     expect(result.deltas.c).toBe(-25);
+  });
+
+  it('ranks guesstimates from closest to furthest', () => {
+    expect(rankGuesstimates(100, { a: 90, b: 140, c: 100 })).toEqual([
+      { id: 'c', guess: 100, off: 0 },
+      { id: 'a', guess: 90, off: 10 },
+      { id: 'b', guess: 140, off: 40 },
+    ]);
   });
 
   it('scores closest guesstimate and correct bets', () => {

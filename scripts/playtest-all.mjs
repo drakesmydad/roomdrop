@@ -63,7 +63,7 @@ async function playUntilLobby(page, shotName) {
       await clickIf(page, 'card-ready');
     }
     if (await page.getByTestId('clue-input').count()) {
-      await page.getByTestId('clue-input').fill('classic');
+      await page.getByTestId('clue-input').fill('pizza');
       await clickIf(page, 'clue-submit');
     }
     if (await page.getByTestId('fake-input').count()) {
@@ -86,7 +86,7 @@ async function playUntilLobby(page, shotName) {
     }
     if (await page.getByTestId('odd-guess').count()) {
       await page.getByTestId('odd-guess').fill('Pizza');
-      await page.getByRole('button', { name: 'Steal the round' }).click({ timeout: 800 }).catch(() => {});
+      await page.getByRole('button', { name: 'Guess the question' }).click({ timeout: 800 }).catch(() => {});
     }
     await clickIf(page, 'skip-timer');
     if (await page.getByTestId('spy-ask').count()) {
@@ -132,6 +132,9 @@ async function playUntilLobby(page, shotName) {
       const n = await inputs.count();
       for (let j = 0; j < n; j += 1) await inputs.nth(j).fill('Sunny');
       await clickIf(page, 'blitz-submit');
+    }
+    if (await page.getByTestId('emoji-grid').count()) {
+      await page.locator('.emoji-key').first().click({ timeout: 800 }).catch(() => {});
     }
     await clickIf(page, 'emoji-submit');
     if (await page.getByTestId('emoji-guess').count()) {

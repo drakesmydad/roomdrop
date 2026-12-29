@@ -101,6 +101,15 @@ export function closestGuess(answer: number, guesses: Record<string, number>): s
   return winners;
 }
 
+export function rankGuesstimates(
+  answer: number,
+  guesses: Record<string, number>,
+): Array<{ id: string; guess: number; off: number }> {
+  return Object.entries(guesses)
+    .map(([id, guess]) => ({ id, guess, off: Math.abs(guess - answer) }))
+    .sort((a, b) => a.off - b.off || a.guess - b.guess || a.id.localeCompare(b.id));
+}
+
 export function scoreGuesstimate(
   playerIds: string[],
   answer: number,

@@ -48,7 +48,7 @@ async function playOdd(page) {
   for (let i = 0; i < 20; i += 1) {
     if (await page.getByTestId('vote-player').count()) break;
     if (await page.getByTestId('clue-input').count()) {
-      await page.getByTestId('clue-input').fill('classic');
+      await page.getByTestId('clue-input').fill('pizza');
       await page.getByTestId('clue-submit').click();
     }
     await page.waitForTimeout(500);
@@ -68,7 +68,7 @@ async function playOdd(page) {
     if (await page.getByTestId('scoreboard').count()) break;
     if (await page.getByTestId('odd-guess').count()) {
       await page.getByTestId('odd-guess').fill('Pizza');
-      await page.getByRole('button', { name: 'Steal the round' }).click();
+      await page.getByRole('button', { name: 'Guess the question' }).click();
     }
     if (await page.getByRole('button', { name: 'Skip guess' }).count()) {
       await page.getByRole('button', { name: 'Skip guess' }).click();

@@ -506,8 +506,8 @@ function PlayScreen(props: {
 
       {room.phase === 'odd-reveal' && (
         <section className="card stack">
-          <h2>Your secret card</h2>
-          <div className="banner">Press & hold the card below. Release to hide it from people next to you.</div>
+          <h2>Your secret question</h2>
+          <div className="banner">Hold to see your question. Release to hide it. Most people share one question. One player may have a twisted one.</div>
           <div
             className={`hold-card ${props.hold ? 'open' : ''}`}
             data-testid="hold-reveal"
@@ -524,45 +524,54 @@ function PlayScreen(props: {
               <div>
                 <div className="kicker">{props.card.category}</div>
                 <h2>{props.card.display}</h2>
-                <p className="muted">
-                  {props.card.role === 'imposter' && !props.card.decoy
-                    ? 'Blend in! Pretend you know the word.'
-                    : "Give a clue that fits — don't say the word!"}
-                </p>
+                <p className="muted">Answer this question. Don’t show anyone your screen.</p>
               </div>
             ) : (
               <div>
-                <h2>Hold to reveal</h2>
+                <h2>Hold to see your question</h2>
                 <p className="muted">Only you should see this.</p>
               </div>
             )}
           </div>
           <button className="btn" data-testid="card-ready" disabled={!props.seenCard} onClick={() => session.act({ type: 'readyReveal' })}>
-            Got it — hide my card
+            Got it — hide my question
           </button>
         </section>
       )}
 
       {room.phase === 'odd-clue' && room.odd && (
-        <CluePhase room={room} youId={youId} isHost={isHost} draft={props.draft} setDraft={props.setDraft} />
+        <CluePhase
+          room={room}
+          youId={youId}
+          card={props.card}
+          hold={props.hold}
+          setHold={props.setHold}
+          draft={props.draft}
+          setDraft={props.setDraft}
+        />
       )}
 
-      {room.phase === 'odd-vote' && (
+      {room.phase === 'odd-vote' && room.odd && (
         <VotePlayers
-          title="Who is faking it?"
-          hint="Vote for the player you think never saw the real word."
+          title="Who got the twisted question?"
+          hint="Read the real question and every answer, then vote."
           room={room}
           youId={youId}
           voted={Boolean(room.odd?.votes[youId])}
           onVote={(id) => session.act({ type: 'submitVote', targetId: id })}
+          realQuestion={room.odd.realQuestion}
+          answers={room.odd.clues}
+          card={props.card}
+          hold={props.hold}
+          setHold={props.setHold}
         />
       )}
 
       {room.phase === 'odd-reveal-imposter' && room.odd && (
         <section className="card stack" data-testid="odd-reveal">
-          <div className="banner">Here’s who was faking it — and the real secret word.</div>
+          <div className="banner">Here’s who had the twisted question — and what the real question was.</div>
           {room.odd.noImposter ? (
-            <h2>Plot twist: nobody was faking it. Everyone had the same word.</h2>
+            <h2>Plot twist: nobody was faking it. Everyone had the same question.</h2>
           ) : (
             <h2>
               The faker:{' '}
@@ -572,7 +581,8 @@ function PlayScreen(props: {
                 .join(' & ')}
             </h2>
           )}
-          <p>Secret word: {room.odd.secretWord}</p>
+          <p>Real question: {room.odd.realQuestion}</p>
+          {room.odd.imposterQuestion && !room.odd.noImposter ? <p>Twisted question: {room.odd.imposterQuestion}</p> : null}
           {room.odd.tally?.tie ? <p className="muted">The vote tied, so nobody was voted out.</p> : null}
           {isHost ? (
             <button className="btn" data-testid="continue" onClick={() => session.act({ type: 'continue' })}>
@@ -586,17 +596,17 @@ function PlayScreen(props: {
 
       {room.phase === 'odd-guess' && (
         <section className="card stack">
-          <h2>Last chance to steal the win</h2>
-          <div className="banner">If the faker guesses the secret word, they steal the round.</div>
+          <h2>Bonus guess</h2>
+          <div className="banner">The caught faker can guess the real question for 50 bonus points.</div>
           {room.odd?.revealedImposterIds?.includes(youId) ? (
             <>
-              <input className="field" data-testid="odd-guess" value={props.draft} onChange={(event) => props.setDraft(event.target.value)} placeholder="Guess the secret word" />
+              <input className="field" data-testid="odd-guess" value={props.draft} onChange={(event) => props.setDraft(event.target.value)} placeholder="Guess the real question" />
               <button className="btn" onClick={() => session.act({ type: 'submitGuess', text: props.draft })}>
-                Steal the round
+                Guess the question
               </button>
             </>
           ) : (
-            <p className="muted">The faker is guessing the secret word…</p>
+            <p className="muted">The faker is guessing the real question…</p>
           )}
           {isHost ? (
             <button className="btn ghost" onClick={() => session.act({ type: 'continue' })}>
@@ -607,7 +617,7 @@ function PlayScreen(props: {
       )}
 
       {room.phase === 'odd-score' && room.odd && (
-        <ScorePhase room={room} deltas={room.odd.scoreDeltas} isHost={isHost} extra={room.odd.steal ? 'The faker stole the win!' : 'Round over'} />
+        <ScorePhase room={room} deltas={room.odd.scoreDeltas} isHost={isHost} extra={room.odd.steal ? 'The faker named the real question and scored bonus points!' : 'Round over'} />
       )}
 
       {room.phase === 'fake-write' && room.fake && (
@@ -940,57 +950,95 @@ function PlayerChip({ player, canKick }: { player: Player; canKick: boolean }) {
   );
 }
 
+function HoldQuestion({
+  card,
+  hold,
+  setHold,
+}: {
+  card?: { display: string; category: string };
+  hold: boolean;
+  setHold: (value: boolean) => void;
+}) {
+  return (
+    <button
+      type="button"
+      className={`hold-word ${hold ? 'open' : ''}`}
+      data-testid="hold-word"
+      onPointerDown={(event) => {
+        try {
+          event.currentTarget.setPointerCapture(event.pointerId);
+        } catch {
+          /* capture is optional */
+        }
+        setHold(true);
+      }}
+      onPointerUp={() => setHold(false)}
+      onPointerCancel={() => setHold(false)}
+    >
+      {hold && card ? (
+        <>
+          <span className="kicker">{card.category}</span>
+          <strong>{card.display}</strong>
+        </>
+      ) : (
+        <span>Hold to see your question</span>
+      )}
+    </button>
+  );
+}
+
+function AnswerList({ room, answers }: { room: PublicRoom; answers: Record<string, string> }) {
+  return (
+    <div className="stack" data-testid="odd-answers">
+      {room.players.map((player) => (
+        <div key={player.id} className="score-row" data-testid="odd-answer-row">
+          <span>
+            {player.avatar} {player.name}
+          </span>
+          <strong>{answers[player.id] ?? '—'}</strong>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 function CluePhase({
   room,
   youId,
-  isHost,
+  card,
+  hold,
+  setHold,
   draft,
   setDraft,
 }: {
   room: PublicRoom;
   youId: string;
-  isHost: boolean;
+  card?: { display: string; category: string; role: string; decoy: boolean };
+  hold: boolean;
+  setHold: (value: boolean) => void;
   draft: string;
   setDraft: (value: string) => void;
 }) {
-  const currentId = room.odd?.clueOrder[room.odd.clueIndex];
-  const current = room.players.find((player) => player.id === currentId);
-  const yourTurn = currentId === youId;
+  const answered = Boolean(room.odd?.clues[youId]);
+  const count = Object.keys(room.odd?.clues ?? {}).length;
   return (
     <section className="card stack">
-      <h2>{room.settings.twists.textClues ? 'Give a one-word clue' : 'Say your clue out loud'}</h2>
-      <div className="banner">
-        {room.settings.twists.textClues
-          ? 'Type a 1-word clue to prove you know the word — without giving it away to the fake.'
-          : 'Say a short clue out loud. Don’t say the secret word.'}
-      </div>
-      <p>
-        {yourTurn ? 'Your turn' : `Waiting for ${current?.name ?? 'the next player'}`}
+      <h2>Answer your question</h2>
+      <div className="banner">Type a short answer. Answers stay hidden until everyone is done.</div>
+      <HoldQuestion card={card} hold={hold} setHold={setHold} />
+      <p className="muted">
+        {count} of {room.players.length} answered
       </p>
-      {Object.entries(room.odd?.clues ?? {}).map(([id, clue]) => {
-        const player = room.players.find((item) => item.id === id);
-        return (
-          <div key={id} className="score-row">
-            <span>
-              {player?.avatar} {player?.name}
-            </span>
-            <strong>{clue}</strong>
-          </div>
-        );
-      })}
-      {room.settings.twists.textClues && yourTurn ? (
+      {answered ? (
+        <p className="muted">Answer locked. Waiting for everyone else…</p>
+      ) : (
         <>
-          <input className="field" data-testid="clue-input" value={draft} onChange={(event) => setDraft(event.target.value)} placeholder="One word" />
+          <input className="field" data-testid="clue-input" value={draft} onChange={(event) => setDraft(event.target.value)} placeholder="Short answer" />
           <button className="btn" data-testid="clue-submit" onClick={() => session.act({ type: 'submitClue', text: draft })}>
-            Send clue
+            Send answer
           </button>
         </>
-      ) : null}
-      {!room.settings.twists.textClues && isHost ? (
-        <button className="btn" data-testid="next-clue" onClick={() => session.act({ type: 'nextClue' })}>
-          Next player
-        </button>
-      ) : null}
+      )}
     </section>
   );
 }
@@ -1003,6 +1051,11 @@ function VotePlayers({
   voted,
   allowSelf,
   onVote,
+  realQuestion,
+  answers,
+  card,
+  hold,
+  setHold,
 }: {
   title: string;
   hint: string;
@@ -1011,11 +1064,24 @@ function VotePlayers({
   voted: boolean;
   allowSelf?: boolean;
   onVote: (id: string) => void;
+  realQuestion?: string;
+  answers?: Record<string, string>;
+  card?: { display: string; category: string };
+  hold?: boolean;
+  setHold?: (value: boolean) => void;
 }) {
   return (
     <section className="card stack">
       <h2>{title}</h2>
       <div className="banner">{hint}</div>
+      {realQuestion ? (
+        <div className="rank-card real" data-testid="odd-real-question">
+          <div className="kicker">Real question</div>
+          <h3>{realQuestion}</h3>
+        </div>
+      ) : null}
+      {answers ? <AnswerList room={room} answers={answers} /> : null}
+      {card && setHold ? <HoldQuestion card={card} hold={Boolean(hold)} setHold={setHold} /> : null}
       {room.players
         .filter((player) => allowSelf || player.id !== youId)
         .map((player) => (
@@ -1185,28 +1251,16 @@ function SettingsSheet({
         {room.settings.game === 'odd' ? (
           <>
             <Toggle
-              label="Decoy Word"
-              hint="The faker gets a similar word, so they may not realize they are the fake."
-              on={room.settings.twists.decoy}
-              onClick={() => session.act({ type: 'setTwists', twists: { decoy: !room.settings.twists.decoy } })}
-            />
-            <Toggle
               label="Double Imposter"
-              hint="With 6 or more players, two people are faking it and do not know each other."
+              hint="With 6 or more players, two people get the twisted question."
               on={room.settings.twists.doubleImposter}
               onClick={() => session.act({ type: 'setTwists', twists: { doubleImposter: !room.settings.twists.doubleImposter } })}
             />
             <Toggle
               label="Chaos Mode"
-              hint="Sometimes nobody is faking it, and the whole room has the same word."
+              hint="Sometimes nobody is faking it, and the whole room gets the same question."
               on={room.settings.twists.chaos}
               onClick={() => session.act({ type: 'setTwists', twists: { chaos: !room.settings.twists.chaos } })}
-            />
-            <Toggle
-              label="Type clues on phones"
-              hint="On: everyone types a 1-word clue. Off: say clues out loud, then the host taps next."
-              on={room.settings.twists.textClues}
-              onClick={() => session.act({ type: 'setTwists', twists: { textClues: !room.settings.twists.textClues } })}
             />
           </>
         ) : null}
@@ -1256,9 +1310,9 @@ function stepFor(room: PublicRoom): string | null {
   if (room.play?.step) return room.play.step;
   switch (room.phase) {
     case 'odd-reveal':
-      return 'Step 1 of 4 · Secret Word';
+      return 'Step 1 of 4 · Secret Question';
     case 'odd-clue':
-      return 'Step 2 of 4 · Give a Clue';
+      return 'Step 2 of 4 · Answer';
     case 'odd-vote':
       return 'Step 3 of 4 · Vote';
     case 'odd-reveal-imposter':
@@ -1354,10 +1408,11 @@ function BuilderScreen({
       <h2>Custom Pack Builder</h2>
       <input className="field" value={pack.name} onChange={(event) => setPack({ ...pack, name: event.target.value })} />
       <input className="field" value={pack.blurb} onChange={(event) => setPack({ ...pack, blurb: event.target.value })} />
-      <label className="small muted">Odd One Out pairs — word | decoy | category, one per line</label>
+      <label className="small muted">Odd One Out pairs — real question | imposter question | category, one per line</label>
       <textarea
         className="field"
-        value={pack.odd.map((pair) => `${pair.word} | ${pair.decoy} | ${pair.category}`).join('\n')}
+        data-testid="odd-pair-builder"
+        value={pack.odd.map((pair) => `${pair.question} | ${pair.imposterQuestion} | ${pair.category}`).join('\n')}
         onChange={(event) =>
           setPack({
             ...pack,
@@ -1365,7 +1420,11 @@ function BuilderScreen({
               .split('\n')
               .map((line) => line.split('|').map((part) => part.trim()))
               .filter((parts) => parts[0])
-              .map((parts) => ({ word: parts[0] ?? '', decoy: parts[1] || parts[0] || '', category: parts[2] || 'Custom' })),
+              .map((parts) => ({
+                question: parts[0] ?? '',
+                imposterQuestion: parts[1] || parts[0] || '',
+                category: parts[2] || 'Custom',
+              })),
           })
         }
       />

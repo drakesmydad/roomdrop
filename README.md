@@ -6,7 +6,7 @@ Live: [https://drakesmydad.github.io/roomdrop/](https://drakesmydad.github.io/ro
 
 RoomDrop is a mobile-first pocket party box with three games in one lobby:
 
-- **Odd One Out** — word bluffing, decoy twists, last-chance steal
+- **Odd One Out** — secret questions, twisted imposter prompts, bonus guess
 - **Fake It** — trivia lies and fill-in-the-blank
 - **Hot Seat** — secret Most Likely To votes
 

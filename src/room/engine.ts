@@ -14,7 +14,7 @@ import { canHotVote, scoreHotRound, tallyHotVotes, votersFor } from '../games/ho
 import {
   assignOddRoles,
   didSteal,
-  pickWordPair,
+  pickQuestionPair,
   scoreOddRound,
   tallyOddVotes,
 } from '../games/oddOneOut';
@@ -38,10 +38,8 @@ import type {
 } from '../types';
 
 const DEFAULT_TWISTS: OddTwists = {
-  decoy: true,
   doubleImposter: false,
   chaos: false,
-  textClues: true,
 };
 
 function emptyNight(): NightStats {
@@ -253,19 +251,16 @@ export class RoomEngine {
       if (this.everyoneReady()) this.beginClues();
       return true;
     }
-    if (phase === 'odd-clue' && this.room.settings.twists.textClues) {
-      const current = this.room.odd?.clueOrder[this.room.odd.clueIndex];
-      if (current === bot.id && !this.room.odd?.clues[bot.id]) {
-        this.submitClue(bot.id, botClue(this.assignment?.cards[bot.id], this.rng));
-        return true;
-      }
+    if (phase === 'odd-clue' && !this.room.odd?.clues[bot.id]) {
+      this.submitClue(bot.id, botClue(this.assignment?.cards[bot.id], this.rng));
+      return true;
     }
     if (phase === 'odd-vote' && !this.room.odd?.votes[bot.id]) {
       this.submitOddVote(bot.id, botOddVote(this.room, bot, this.assignment?.cards[bot.id], this.rng));
       return true;
     }
     if (phase === 'odd-guess' && this.assignment?.imposterIds.includes(bot.id) && this.room.odd?.lastGuess == null) {
-      this.submitOddGuess(bot.id, botOddGuess(this.assignment.secretWord, this.assignment.decoyWord, this.rng));
+      this.submitOddGuess(bot.id, botOddGuess(this.assignment.realQuestion, this.assignment.imposterQuestion, this.rng));
       return true;
     }
     if (phase === 'fake-write' && !this.fakeSubs[bot.id] && this.fakePrompt) {
@@ -331,9 +326,9 @@ export class RoomEngine {
 
   private startOdd(packs: Pack[]): string | null {
     const pairs = collectOdd(packs);
-    if (pairs.length === 0) return 'Pick a pack with Odd One Out words';
-    const pair = pickWordPair(pairs, this.room.usedPromptKeys, this.rng);
-    this.room.usedPromptKeys.push(`odd:${pair.word}`);
+    if (pairs.length === 0) return 'Pick a pack with Odd One Out questions';
+    const pair = pickQuestionPair(pairs, this.room.usedPromptKeys, this.rng);
+    this.room.usedPromptKeys.push(`odd:${pair.question}`);
     this.assignment = assignOddRoles(
       this.room.players.map((player) => player.id),
       pair,
@@ -360,26 +355,24 @@ export class RoomEngine {
   }
 
   private submitClue(actorId: string, text: string): string | null {
-    if (this.room.phase !== 'odd-clue' || !this.room.odd) return 'Not clue time';
-    if (!this.room.settings.twists.textClues) return 'Clues are spoken this round';
-    const current = this.room.odd.clueOrder[this.room.odd.clueIndex];
-    if (current !== actorId) return 'Wait for your turn';
-    const clean = sanitizeText(text.trim().split(/\s+/)[0] ?? '', this.room.settings.familyFilter).slice(0, 18);
-    if (!clean) return 'Give a one-word clue';
+    if (this.room.phase !== 'odd-clue' || !this.room.odd) return 'Not answer time';
+    if (this.room.odd.clues[actorId]) return 'Answer already locked';
+    const clean = sanitizeText(text.trim(), this.room.settings.familyFilter).slice(0, 40);
+    if (!clean) return 'Type a short answer';
     this.room.odd.clues[actorId] = clean;
-    this.room.odd.clueIndex += 1;
-    if (this.room.odd.clueIndex >= this.room.odd.clueOrder.length) {
-      this.room.phase = 'odd-vote';
-    }
+    if (Object.keys(this.room.odd.clues).length >= this.room.players.length) this.beginOddVote();
     return null;
   }
 
   private advanceSpokenClue(): void {
     if (this.room.phase !== 'odd-clue' || !this.room.odd) return;
-    this.room.odd.clueIndex += 1;
-    if (this.room.odd.clueIndex >= this.room.odd.clueOrder.length) {
-      this.room.phase = 'odd-vote';
-    }
+    this.beginOddVote();
+  }
+
+  private beginOddVote(): void {
+    if (!this.room.odd || !this.assignment) return;
+    this.room.odd.realQuestion = this.assignment.realQuestion;
+    this.room.phase = 'odd-vote';
   }
 
   private submitOddVote(actorId: string, targetId: string): string | null {
@@ -402,7 +395,8 @@ export class RoomEngine {
     this.room.odd.tally = tally;
     this.room.odd.revealedImposterIds = this.assignment.imposterIds;
     this.room.odd.noImposter = this.assignment.noImposter;
-    this.room.odd.secretWord = this.assignment.secretWord;
+    this.room.odd.realQuestion = this.assignment.realQuestion;
+    this.room.odd.imposterQuestion = this.assignment.imposterQuestion;
     this.room.phase = 'odd-reveal-imposter';
   }
 

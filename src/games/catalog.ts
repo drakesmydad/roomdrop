@@ -16,7 +16,7 @@ export interface GameInfo {
 }
 
 export const GAME_CATALOG: GameInfo[] = [
-  { id: 'odd', name: 'Odd One Out', pitch: 'Find the faker who never saw the real word.', icon: '🕵️', vibe: 'Bluff & Deduce', minPlayers: 3, maxPlayers: 12, minutes: '8 min', tier: 'free', theme: 'theme-odd' },
+  { id: 'odd', name: 'Odd One Out', pitch: 'Answer your secret question. Catch the player whose question was twisted.', icon: '🕵️', vibe: 'Bluff & Deduce', minPlayers: 3, maxPlayers: 12, minutes: '8 min', tier: 'free', theme: 'theme-odd' },
   { id: 'spy', name: 'Spy Hunt', pitch: 'Ask sneaky questions and catch the spy who does not know the place.', icon: '📍', vibe: 'Bluff & Deduce', minPlayers: 3, maxPlayers: 12, minutes: '10 min', tier: 'host', theme: 'theme-odd' },
   { id: 'night', name: 'Night Shift', pitch: 'Werewolves hunt at night. The village votes by day.', icon: '🌙', vibe: 'Bluff & Deduce', minPlayers: 5, maxPlayers: 12, minutes: '12 min', tier: 'host', theme: 'theme-hot' },
   { id: 'truths', name: 'Two Truths & a Lie', pitch: 'Spot the lie in each friend’s story.', icon: '🤥', vibe: 'Bluff & Deduce', minPlayers: 3, maxPlayers: 12, minutes: '10 min', tier: 'host', theme: 'theme-fake' },

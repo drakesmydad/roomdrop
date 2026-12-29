@@ -286,7 +286,7 @@ export class GameSession {
   private publicForGuest(): PublicRoom {
     const snap = this.engine!.snapshot();
     if (snap.odd && snap.phase !== 'odd-reveal-imposter' && snap.phase !== 'odd-guess' && snap.phase !== 'odd-score') {
-      snap.odd = { ...snap.odd, secretWord: undefined, revealedImposterIds: undefined, noImposter: undefined };
+      snap.odd = { ...snap.odd, imposterQuestion: undefined, revealedImposterIds: undefined, noImposter: undefined };
     }
     return snap;
   }
