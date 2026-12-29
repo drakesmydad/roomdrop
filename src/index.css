@@ -473,6 +473,19 @@ textarea.field { min-height: 88px; padding: 12px 14px; resize: none; }
   touch-action: none;
   display: block;
 }
+.dial-result {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.dial-dot {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  flex: 0 0 auto;
+  box-shadow: 0 0 0 2px #0e101a;
+}
 .hold-word {
   width: 100%;
   min-height: 52px;

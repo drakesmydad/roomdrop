@@ -25,6 +25,32 @@ export interface DialMark {
   color: string;
 }
 
+export const DIAL_TARGET_COLOR = '#ffc857';
+
+const DIAL_PLAYER_COLORS = [
+  '#5dffb0',
+  '#5b8cff',
+  '#ff4fd8',
+  '#ff8b98',
+  '#c084fc',
+  '#38bdf8',
+  '#fb923c',
+  '#a3e635',
+  '#f472b6',
+  '#818cf8',
+  '#2dd4bf',
+  '#f97316',
+];
+
+export function dialPlayerColor(index: number): string {
+  return DIAL_PLAYER_COLORS[index % DIAL_PLAYER_COLORS.length]!;
+}
+
+export function dialPlayerColorsAreDistinct(count: number): boolean {
+  const colors = Array.from({ length: count }, (_, index) => dialPlayerColor(index));
+  return new Set(colors).size === count && colors.every((color) => color !== DIAL_TARGET_COLOR);
+}
+
 export function DialFace({
   left,
   right,

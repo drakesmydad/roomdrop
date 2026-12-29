@@ -3,7 +3,7 @@ import { EMOJI_CATEGORIES, searchEmojis } from '../games/emojiCatalog';
 import { RANK_POSITION_POINTS, rankGuesstimates, rankMarks, scoreRank } from '../games/premiumLogic';
 import { session } from '../session';
 import type { PlayPayload, PrivateView, PublicRoom, Stroke } from '../types';
-import { DialFace } from './DialFace';
+import { DIAL_TARGET_COLOR, DialFace, dialPlayerColor } from './DialFace';
 
 export function PremiumPlay({
   room,
@@ -213,26 +213,14 @@ export function PremiumPlay({
             </>
           ) : null}
           {play.phase === 'dial-reveal' ? (
-            <div data-testid="premium-reveal">
-              <p className="small">Gold needle is the target. Dots are each guess.</p>
-              <DialFace
-                left={play.dial.left}
-                right={play.dial.right}
-                value={play.dial.target ?? 50}
-                marks={Object.entries(play.dial.guesses).map(([id, value], index) => ({
-                  value,
-                  label: nameOf(id),
-                  color: ['#5dffb0', '#5b8cff', '#ff4fd8', '#ffc857', '#ff8b98'][index % 5]!,
-                }))}
-              />
-              <p>Target was {play.dial.target}</p>
-              {Object.entries(play.dial.guesses).map(([id, value]) => (
-                <p key={id}>
-                  {nameOf(id)} guessed {value}
-                  {play.scoreDeltas ? ` · +${play.scoreDeltas[id] ?? 0}` : ''}
-                </p>
-              ))}
-            </div>
+            <DialReveal
+              left={play.dial.left}
+              right={play.dial.right}
+              target={play.dial.target ?? 50}
+              guesses={play.dial.guesses}
+              deltas={play.scoreDeltas}
+              players={room.players}
+            />
           ) : null}
         </>
       ) : null}
@@ -590,6 +578,59 @@ function EmojiPicker({
         Send clue
       </button>
     </>
+  );
+}
+
+function DialReveal({
+  left,
+  right,
+  target,
+  guesses,
+  deltas,
+  players,
+}: {
+  left: string;
+  right: string;
+  target: number;
+  guesses: Record<string, number>;
+  deltas?: Record<string, number>;
+  players: PublicRoom['players'];
+}) {
+  const colorById = new Map(
+    players.filter((player) => guesses[player.id] !== undefined).map((player, index) => [player.id, dialPlayerColor(index)]),
+  );
+  const rows = Object.entries(guesses)
+    .map(([id, value]) => ({
+      id,
+      value,
+      off: Math.abs(value - target),
+      color: colorById.get(id) ?? dialPlayerColor(0),
+      name: players.find((player) => player.id === id)?.name ?? 'Someone',
+    }))
+    .sort((a, b) => a.off - b.off || a.name.localeCompare(b.name));
+
+  return (
+    <div className="stack" data-testid="premium-reveal">
+      <p className="small">Gold needle is the target. Dots are each guess.</p>
+      <DialFace
+        left={left}
+        right={right}
+        value={target}
+        marks={rows.map((row) => ({ value: row.value, label: row.name, color: row.color }))}
+      />
+      <p className="dial-result" data-testid="dial-target-row">
+        <span className="dial-dot" style={{ background: DIAL_TARGET_COLOR }} />
+        Target was {target}
+      </p>
+      {rows.map((row) => (
+        <p key={row.id} className="dial-result" data-testid="dial-guess-row">
+          <span className="dial-dot" data-testid="dial-guess-dot" style={{ background: row.color }} />
+          {row.name} guessed {row.value}
+          {deltas ? ` · +${deltas[row.id] ?? 0}` : ''}
+          <span className="small muted"> · {row.off} away</span>
+        </p>
+      ))}
+    </div>
   );
 }
 
