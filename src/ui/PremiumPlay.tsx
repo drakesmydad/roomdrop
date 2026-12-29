@@ -1077,9 +1077,13 @@ function SketchPad({ strokes, setStrokes }: { strokes: Stroke[]; setStrokes: (st
     if (!canvas) return;
     const redraw = () => paintSketch(canvas, strokes);
     redraw();
+    const frame = window.requestAnimationFrame(redraw);
     const observer = new ResizeObserver(redraw);
     observer.observe(canvas);
-    return () => observer.disconnect();
+    return () => {
+      window.cancelAnimationFrame(frame);
+      observer.disconnect();
+    };
   }, [strokes]);
   function pos(event: { currentTarget: HTMLCanvasElement; clientX: number; clientY: number }): [number, number] {
     const rect = event.currentTarget.getBoundingClientRect();
@@ -1134,9 +1138,13 @@ function SketchView({ strokes, testId }: { strokes: Stroke[]; testId: string }) 
     if (!canvas) return;
     const redraw = () => paintSketch(canvas, strokes);
     redraw();
+    const frame = window.requestAnimationFrame(redraw);
     const observer = new ResizeObserver(redraw);
     observer.observe(canvas);
-    return () => observer.disconnect();
+    return () => {
+      window.cancelAnimationFrame(frame);
+      observer.disconnect();
+    };
   }, [strokes]);
   return <canvas ref={ref} className="sketch view" data-testid={testId} data-strokes={strokes.length} />;
 }
