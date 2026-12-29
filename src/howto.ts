@@ -67,6 +67,31 @@ const STEPS: Record<GameId, [string, string, string]> = {
     'At night, wolves hunt, the seer checks, and the medic saves.',
     'By day the village votes. Last side standing wins.',
   ],
+  forehead: [
+    'One guesser holds the phone on their forehead. The word is huge so the room can see it.',
+    'Everyone else shouts clues. The guesser taps the right side for Got it or the left side for Pass.',
+    'Each guesser gets 60 seconds, then the phone moves to the next player.',
+  ],
+  faceoff: [
+    'You get two funny prompts. Write a short answer for each.',
+    'The host shows one prompt at a time. Everyone except the two authors votes.',
+    'Authors and vote counts are revealed. A clean sweep earns a bonus. Round 3 is one prompt for everyone.',
+  ],
+  hands: [
+    'Hold to see your secret role. The hidden team knows each other.',
+    'At night everyone taps, so no screen looks idle. Daytime is discussion, then a vote.',
+    'The town wins when every hidden player is out. The hidden team wins when they match the town.',
+  ],
+  cipher: [
+    'Two teams. Each captain sees the secret colors. Hold to check the key.',
+    'The captain gives one word and a number. Teammates tap a grid word, then confirm.',
+    'A wrong color ends the turn. The assassin word loses instantly.',
+  ],
+  oneclue: [
+    'One guesser sits out while everyone else writes a one-word clue.',
+    'Matching clues cancel. The host can cancel more before the guesser sees them.',
+    'The guesser gets one guess. Play 13 cards and keep a team score.',
+  ],
 };
 
 export const HOW_TO: Record<GameId, { title: string; pitch: string; steps: [string, string, string] }> = Object.fromEntries(

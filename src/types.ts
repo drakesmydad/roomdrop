@@ -11,7 +11,12 @@ export type GameId =
   | 'blitz'
   | 'emoji'
   | 'rank'
-  | 'night';
+  | 'night'
+  | 'forehead'
+  | 'faceoff'
+  | 'hands'
+  | 'cipher'
+  | 'oneclue';
 
 export type PackTier = 'free' | 'host';
 
@@ -261,6 +266,55 @@ export interface PlayPublic {
     secret?: string[];
     guesses: Record<string, string[]>;
   };
+  forehead?: {
+    guesserId: string;
+    deck: string;
+    word?: string;
+    got: number;
+    passed: number;
+    turn: number;
+    turns: number;
+  };
+  faceoff?: {
+    round: number;
+    prompt?: string;
+    promptIndex: number;
+    promptCount: number;
+    answers?: Array<{ id: string; text: string; authorId?: string; votes?: number }>;
+    votes: Record<string, string>;
+  };
+  hands?: {
+    day: number;
+    alive: string[];
+    out: string[];
+    announcement?: string;
+    votes: Record<string, string>;
+    actedIds: string[];
+    winner?: 'mafia' | 'town';
+  };
+  cipher?: {
+    words: string[];
+    revealed: Record<string, string>;
+    turn: 'red' | 'blue';
+    clue?: string;
+    clueCount?: number;
+    guessesLeft: number;
+    captainIds: { red: string; blue: string };
+    teams: Record<string, 'red' | 'blue'>;
+    winner?: 'red' | 'blue';
+    log: string[];
+  };
+  oneclue?: {
+    round: number;
+    maxRounds: number;
+    guesserId: string;
+    word?: string;
+    clues: Record<string, string>;
+    cancelled: string[];
+    guess?: string;
+    correct?: boolean;
+    teamScore: number;
+  };
   night?: {
     day: number;
     alive: string[];
@@ -353,6 +407,11 @@ export interface PrivateView {
     emoji?: { title?: string };
     rank?: { items: string[] };
     night?: { role: string; teammates: string[]; seerResult?: string };
+    forehead?: { word?: string; guesser: boolean };
+    faceoff?: { prompts: string[] };
+    hands?: { role: string; teammates: string[]; check?: string };
+    cipher?: { key?: Record<string, string>; captain: boolean; team: 'red' | 'blue' };
+    oneclue?: { word?: string; guesser: boolean };
     blitz?: { answers: Record<string, string> };
     spectator?: boolean;
   };
@@ -412,7 +471,14 @@ export type PlayPayload =
   | { kind: 'dummy' }
   | { kind: 'veto'; playerId: string; category: string }
   | { kind: 'skipTimer' }
-  | { kind: 'truthVote'; index: number };
+  | { kind: 'truthVote'; index: number }
+  | { kind: 'forehead'; action: 'got' | 'pass' }
+  | { kind: 'faceoff'; answers: Record<string, string> }
+  | { kind: 'hands'; targetId: string }
+  | { kind: 'cipherClue'; word: string; count: number }
+  | { kind: 'cipherGuess'; word: string }
+  | { kind: 'cipherPass' }
+  | { kind: 'clueCancel'; playerId: string };
 
 export interface HostMessage {
   type: 'welcome' | 'state' | 'error' | 'kicked';

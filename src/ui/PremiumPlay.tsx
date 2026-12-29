@@ -5,6 +5,8 @@ import { session } from '../session';
 import type { PlayPayload, PrivateView, PublicRoom, Stroke } from '../types';
 import { DIAL_TARGET_COLOR, DialFace, dialPlayerColor } from './DialFace';
 import { VotePick, waitingNames } from './VotePick';
+import { PartyPlay } from './PartyPlay';
+import { isPartyGame } from '../room/partyGames';
 
 export function PremiumPlay({
   room,
@@ -122,6 +124,10 @@ export function PremiumPlay({
           act={act}
           nameOf={nameOf}
         />
+      ) : null}
+
+      {isPartyGame(play.game) ? (
+        <PartyPlay room={room} you={you} youId={youId} isHost={isHost} hold={hold} setHold={setHold} act={act} />
       ) : null}
 
       {play.game === 'dial' && play.dial ? (
@@ -490,7 +496,7 @@ export function PremiumPlay({
       ) : null}
 
       {submitted && !/reveal|score|talk|night|day/.test(play.phase) ? <p className="muted">Locked in. Waiting for everyone else…</p> : null}
-      {isHost && (play.phase.endsWith('-reveal') || play.phase.endsWith('-score') || play.phase === 'blitz-review' || play.phase === 'truths-reveal' || play.phase === 'night-reveal-end') && play.phase !== 'night-reveal' && play.phase !== 'sketch-reveal' ? (
+      {isHost && (play.phase.endsWith('-reveal') || play.phase.endsWith('-score') || play.phase === 'blitz-review' || play.phase === 'truths-reveal' || play.phase === 'night-reveal-end') && play.phase !== 'night-reveal' && play.phase !== 'sketch-reveal' && play.phase !== 'faceoff-reveal' && play.phase !== 'oneclue-reveal' ? (
         <button className="btn" data-testid="continue" onClick={() => session.act({ type: 'continue' })}>
           {play.phase === 'blitz-review' ? 'Confirm scores' : 'Continue'}
         </button>

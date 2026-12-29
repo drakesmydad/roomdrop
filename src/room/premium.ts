@@ -39,6 +39,7 @@ import { loadRecentPrompts, pickFresh, rememberPrompts, takeUnique } from '../pr
 import { pickOne, shuffle, type Rng } from '../rng';
 import { sanitizeText } from '../profanity';
 import type { GameId, PlayPayload, PlayPublic, Player, PrivateView, Stroke } from '../types';
+import { applyParty, botParty, continueParty, isPartyGame, privateParty, startParty, tickParty, type PartySecrets } from './partyGames';
 
 interface Secrets {
   spyId?: string;
@@ -60,6 +61,7 @@ interface Secrets {
 export class PremiumRuntime {
   play: PlayPublic | null = null;
   secrets: Secrets = {};
+  party: PartySecrets = {};
   private turns = {
     rank: new TurnRotation(),
     dial: new TurnRotation(),
@@ -73,7 +75,13 @@ export class PremiumRuntime {
 
   start(game: GameId, players: Player[], options?: { spyTimerSec?: number; sketchDrawSec?: number; hostId?: string }): string | null {
     this.secrets = {};
+    this.party = {};
     const ids = players.map((player) => player.id);
+    if (isPartyGame(game)) {
+      const started = startParty(game, players, this.rng, this.party);
+      this.play = started.play;
+      return started.error;
+    }
     if (game === 'spy') return this.startSpy(players, options?.hostId ?? ids[0]!, options?.spyTimerSec ?? 480);
     if (game === 'sketch') return this.startSketch(ids, options?.sketchDrawSec ?? 75);
     if (game === 'dial') return this.startDial(ids);
@@ -103,6 +111,7 @@ export class PremiumRuntime {
     if (play.game === 'sketch') {
       return { sketch: this.secrets.sketchInbox?.[playerId] };
     }
+    if (isPartyGame(play.game)) return privateParty(play.game, playerId, play, this.party);
     if (play.game === 'dial') {
       return { dial: { target: play.dial?.clueGiverId === playerId ? this.secrets.dialTarget : undefined } };
     }
@@ -149,6 +158,7 @@ export class PremiumRuntime {
     if (game === 'emoji') return this.applyEmoji(actorId, payload, players);
     if (game === 'rank') return this.applyRank(actorId, payload, players);
     if (game === 'night') return this.applyNight(actorId, payload, players);
+    if (isPartyGame(game) && this.play) return applyParty(game, actorId, payload, players, hostId, this.play, this.party, this.rng, this.familyFilter());
     return 'Unknown game';
   }
 
@@ -164,6 +174,7 @@ export class PremiumRuntime {
         return true;
       }
     }
+    if (this.play && isPartyGame(this.play.game) && tickParty(now, players, this.play, this.party, this.rng)) return true;
     if (!this.play?.timerEndsAt || now < this.play.timerEndsAt) return false;
     this.expireTimer(players);
     return true;
@@ -203,6 +214,7 @@ export class PremiumRuntime {
     if (play.game === 'emoji') return this.botEmoji(bot, players);
     if (play.game === 'rank') return this.botRankFix(bot, players);
     if (play.game === 'night') return this.botNight(bot, players);
+    if (isPartyGame(play.game)) return botParty(bot, players, play, this.party, this.rng, this.familyFilter());
     return false;
   }
 
@@ -1002,6 +1014,11 @@ export class PremiumRuntime {
 
   private expireTimer(players: Player[]): void {
     if (!this.play) return;
+    if (isPartyGame(this.play.game)) {
+      this.play.timerEndsAt = Date.now() - 1;
+      tickParty(Date.now(), players, this.play, this.party, this.rng);
+      return;
+    }
     if (this.play.game === 'spy' && this.play.phase === 'spy-talk') {
       this.play.phase = 'spy-final';
       this.play.step = 'Step 2 of 3 · Time is up';
@@ -1021,6 +1038,7 @@ export class PremiumRuntime {
     if (this.play.phase === 'blitz-review') this.finishBlitz(players);
     if (this.play.phase === 'night-day') this.beginDayVote();
     if (this.play.phase === 'spy-final') this.applySpy(players.find((player) => player.isHost)?.id ?? players[0]!.id, { kind: 'spyStartFinal' }, players, players.find((player) => player.isHost)?.id ?? players[0]!.id);
+    if (isPartyGame(this.play.game)) continueParty(players.find((player) => player.isHost)?.id ?? players[0]!.id, players.find((player) => player.isHost)?.id ?? players[0]!.id, players, this.play, this.party, this.rng);
   }
 
   private botSpy(bot: Player, players: Player[]): boolean {

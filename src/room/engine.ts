@@ -641,7 +641,7 @@ export class RoomEngine {
     if (phase === 'play') {
       const play = this.premium.play;
       if (!play) return;
-      if (play.phase === 'truths-reveal' || play.phase === 'blitz-review' || play.phase === 'night-day' || play.phase === 'spy-final') {
+      if (play.phase === 'truths-reveal' || play.phase === 'blitz-review' || play.phase === 'night-day' || play.phase === 'spy-final' || play.phase === 'faceoff-reveal' || play.phase === 'faceoff-round' || play.phase === 'hands-day' || play.phase === 'oneclue-review' || play.phase === 'oneclue-reveal') {
         this.premium.continue(this.room.players);
         this.room.play = this.premium.play ?? undefined;
         return;
