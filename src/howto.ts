@@ -18,9 +18,9 @@ const STEPS: Record<GameId, [string, string, string]> = {
     'If they guess who voted for them, they steal bonus points!',
   ],
   spy: [
-    'Everyone sees the secret place and a role — except the spy.',
-    'Take turns asking questions. The spy tries to blend in.',
-    'Vote for the spy. The spy can also guess the location to steal the win.',
+    'Hold to see your card. Most players share a secret location and each gets a role. One player is the spy and does not see the location.',
+    'Ask questions out loud. The asker taps who they ask. After the answer, that person asks next, but cannot ask back the person who just asked them.',
+    'An accusation needs a unanimous yes from everyone except the accused. The spy can stop and guess the location. If time runs out and nobody is convicted, the spy wins.',
   ],
   sketch: [
     'Draw the prompt on your phone. No letters.',

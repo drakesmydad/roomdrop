@@ -1,36 +1,69 @@
 import { closeEnough, fuzzyMatch, normalizeAnswer } from './normalize';
 
-export function assignSpy(playerIds: string[], locations: string[], rng: () => number): {
+export function assignSpy(
+  playerIds: string[],
+  locations: Array<{ name: string; roles: string[] }>,
+  rng: () => number,
+): {
   spyId: string;
   location: string;
   roles: Record<string, string>;
 } {
   const spyId = playerIds[Math.floor(rng() * playerIds.length)] ?? playerIds[0]!;
-  const location = locations[Math.floor(rng() * locations.length)] ?? locations[0]!;
-  const roles: Record<string, string> = {};
-  const jobs = ['Guest', 'Regular', 'Staff', 'Local', 'Tourist', 'Manager'];
-  for (const id of playerIds) {
-    roles[id] = id === spyId ? 'Spy' : (jobs[Math.floor(rng() * jobs.length)] ?? 'Guest');
+  const picked = locations[Math.floor(rng() * locations.length)] ?? locations[0]!;
+  const jobs = [...picked.roles];
+  for (let i = jobs.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(rng() * (i + 1));
+    const swap = jobs[i]!;
+    jobs[i] = jobs[j]!;
+    jobs[j] = swap;
   }
-  return { spyId, location, roles };
+  const roles: Record<string, string> = {};
+  let next = 0;
+  for (const id of playerIds) {
+    if (id === spyId) {
+      roles[id] = 'Spy';
+      continue;
+    }
+    roles[id] = jobs[next % jobs.length] ?? 'Guest';
+    next += 1;
+  }
+  return { spyId, location: picked.name, roles };
 }
 
-export function scoreSpyRound(playerIds: string[], spyId: string, votedOut: string | null, spyGuessedLocation: boolean, spyGuessCorrect: boolean): Record<string, number> {
+export type SpyOutcome =
+  | { kind: 'spy-caught'; accuserId: string }
+  | { kind: 'innocent-convicted' }
+  | { kind: 'spy-survived' }
+  | { kind: 'spy-guess'; correct: boolean };
+
+export function scoreSpyRound(playerIds: string[], spyId: string, outcome: SpyOutcome): Record<string, number> {
   const deltas: Record<string, number> = {};
   for (const id of playerIds) deltas[id] = 0;
-  if (spyGuessedLocation) {
-    deltas[spyId] = spyGuessCorrect ? 200 : 0;
-    if (!spyGuessCorrect) {
-      for (const id of playerIds) if (id !== spyId) deltas[id] = 100;
+  if (outcome.kind === 'spy-guess') {
+    if (outcome.correct) deltas[spyId] = 4;
+    else {
+      for (const id of playerIds) if (id !== spyId) deltas[id] = 1;
     }
     return deltas;
   }
-  if (votedOut === spyId) {
-    for (const id of playerIds) if (id !== spyId) deltas[id] = 100;
-  } else {
-    deltas[spyId] = 200;
+  if (outcome.kind === 'spy-caught') {
+    for (const id of playerIds) {
+      if (id === spyId) continue;
+      deltas[id] = id === outcome.accuserId ? 2 : 1;
+    }
+    return deltas;
   }
+  if (outcome.kind === 'innocent-convicted') {
+    deltas[spyId] = 4;
+    return deltas;
+  }
+  deltas[spyId] = 2;
   return deltas;
+}
+
+export function spyAskTargets(playerIds: string[], askerId: string, blockedAskId?: string): string[] {
+  return playerIds.filter((id) => id !== askerId && id !== blockedAskId);
 }
 
 export function dialZone(guess: number, target: number): { zone: 'bullseye' | 'close' | 'near' | 'miss'; points: number } {

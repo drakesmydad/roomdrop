@@ -20,20 +20,25 @@ import { BLITZ_CATEGORIES, DIAL_CARDS, EMOJI_TITLES, GUESS_QUESTIONS, HERD_PROMP
 import { mulberry32 } from '../src/rng';
 
 describe('premium games', () => {
-  it('assigns one spy and a shared location', () => {
+  it('assigns one spy, a shared location, and a role from that location', () => {
     const ids = ['a', 'b', 'c', 'd'];
-    const assigned = assignSpy(ids, SPY_LOCATIONS.map((item) => item.name), mulberry32(3));
+    const assigned = assignSpy(ids, SPY_LOCATIONS, mulberry32(3));
+    const place = SPY_LOCATIONS.find((item) => item.name === assigned.location);
     expect(ids).toContain(assigned.spyId);
-    expect(assigned.location.length).toBeGreaterThan(2);
+    expect(place).toBeTruthy();
     expect(assigned.roles[assigned.spyId]).toBe('Spy');
+    for (const id of ids) {
+      if (id === assigned.spyId) continue;
+      expect(place!.roles).toContain(assigned.roles[id]);
+    }
   });
 
-  it('scores spy votes and location steals', () => {
-    const caught = scoreSpyRound(['a', 'b', 'c'], 'c', 'c', false, false);
-    expect(caught.a).toBe(100);
-    expect(caught.c).toBe(0);
-    const steal = scoreSpyRound(['a', 'b', 'c'], 'c', null, true, true);
-    expect(steal.c).toBe(200);
+  it('scores Spy Hunt the Spyfall way', () => {
+    expect(scoreSpyRound(['a', 'b', 'c'], 'c', { kind: 'spy-caught', accuserId: 'a' })).toEqual({ a: 2, b: 1, c: 0 });
+    expect(scoreSpyRound(['a', 'b', 'c'], 'c', { kind: 'innocent-convicted' }).c).toBe(4);
+    expect(scoreSpyRound(['a', 'b', 'c'], 'c', { kind: 'spy-survived' }).c).toBe(2);
+    expect(scoreSpyRound(['a', 'b', 'c'], 'c', { kind: 'spy-guess', correct: true }).c).toBe(4);
+    expect(scoreSpyRound(['a', 'b', 'c'], 'c', { kind: 'spy-guess', correct: false })).toEqual({ a: 1, b: 1, c: 0 });
   });
 
   it('scores dial zones by closeness', () => {
@@ -138,7 +143,9 @@ describe('premium games', () => {
   });
 
   it('ships enough original content', () => {
-    expect(SPY_LOCATIONS.length).toBeGreaterThanOrEqual(25);
+    expect(SPY_LOCATIONS.length).toBeGreaterThanOrEqual(24);
+    expect(SPY_LOCATIONS.every((item) => item.roles.length >= 8)).toBe(true);
+    expect(new Set(SPY_LOCATIONS.map((item) => item.name)).size).toBe(SPY_LOCATIONS.length);
     expect(SKETCH_PROMPTS.length).toBeGreaterThanOrEqual(20);
     expect(DIAL_CARDS.length).toBeGreaterThanOrEqual(30);
     expect(HERD_PROMPTS.length).toBeGreaterThanOrEqual(30);

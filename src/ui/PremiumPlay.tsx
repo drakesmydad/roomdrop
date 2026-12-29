@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { EMOJI_CATEGORIES, searchEmojis } from '../games/emojiCatalog';
 import { BLITZ_ALLITERATION_POINTS, RANK_POSITION_POINTS, blitzAlliteration, rankGuesstimates, rankMarks, scoreRank } from '../games/premiumLogic';
 import { session } from '../session';
@@ -36,6 +36,9 @@ export function PremiumPlay({
   const [order, setOrder] = useState<string[]>([]);
   const [strokes, setStrokes] = useState<Stroke[]>([]);
   const [chainStep, setChainStep] = useState(0);
+  const [spyCrossed, setSpyCrossed] = useState<string[]>([]);
+  const [spyGuessing, setSpyGuessing] = useState(false);
+  const [spyAccusing, setSpyAccusing] = useState(false);
 
   useEffect(() => {
     setDraft('');
@@ -47,7 +50,13 @@ export function PremiumPlay({
     setAnswers({});
     setOrder(play?.rank?.items ?? []);
     setChainStep(0);
+    setSpyGuessing(false);
+    setSpyAccusing(false);
   }, [play?.phase, play?.sketch?.turn, play?.truths?.index]);
+
+  useEffect(() => {
+    setSpyCrossed([]);
+  }, [room.round, play?.game]);
 
   const blitzHydrated = useRef(false);
   useEffect(() => {
@@ -82,68 +91,23 @@ export function PremiumPlay({
       {play.timerEndsAt ? <Timer endsAt={play.timerEndsAt} /> : null}
 
       {play.game === 'spy' && play.spy ? (
-        <>
-          <HoldCard
-            hold={hold}
-            setHold={setHold}
-            setSeenCard={setSeenCard}
-            lines={
-              you?.play?.spy?.isSpy
-                ? ["YOU'RE THE SPY", 'Possible places:', ...(you.play.spy.locations ?? [])]
-                : [you?.play?.spy?.location ?? 'Secret place', `Role: ${you?.play?.spy?.role ?? ''}`]
-            }
-          />
-          {play.phase === 'spy-talk' ? (
-            <>
-              <p>
-                Asking: {nameOf(play.spy.askerId)} → {nameOf(play.spy.targetId)}
-              </p>
-              {play.spy.log.map((line, index) => (
-                <p key={index} className="small">
-                  {nameOf(line.from)}: {line.q} {line.a ? `→ ${line.a}` : ''}
-                </p>
-              ))}
-              {play.spy.askerId === youId ? (
-                <>
-                  <input className="field" data-testid="spy-ask" value={draft} onChange={(event) => setDraft(event.target.value)} placeholder="Ask a question" />
-                  <button className="btn" onClick={() => act({ kind: 'spyAsk', to: play.spy!.targetId!, text: draft })}>
-                    Ask
-                  </button>
-                </>
-              ) : null}
-              {play.spy.log.at(-1)?.to === youId && !play.spy.log.at(-1)?.a ? (
-                <>
-                  <input className="field" data-testid="spy-answer" value={draft} onChange={(event) => setDraft(event.target.value)} placeholder="Answer without saying the place" />
-                  <button className="btn" onClick={() => act({ kind: 'spyAnswer', text: draft })}>
-                    Answer
-                  </button>
-                </>
-              ) : null}
-              {you?.play?.spy?.isSpy ? (
-                <div className="stack">
-                  <p className="small muted">Spy steal: guess the location anytime.</p>
-                  {play.spy.locations.map((location) => (
-                    <button key={location} className="vote-btn" data-testid="spy-guess" onClick={() => act({ kind: 'spyGuess', location })}>
-                      {location}
-                    </button>
-                  ))}
-                </div>
-              ) : null}
-              {isHost ? (
-                <button className="btn secondary" data-testid="skip-timer" onClick={() => act({ kind: 'skipTimer' })}>
-                  Start the vote
-                </button>
-              ) : null}
-            </>
-          ) : null}
-          {play.phase === 'spy-vote' ? <VoteList room={room} youId={youId} voted={Boolean(play.spy.votes[youId])} onVote={(id) => act({ kind: 'vote', targetId: id })} /> : null}
-          {play.phase === 'spy-reveal' ? (
-            <div data-testid="premium-reveal">
-              <p>Spy: {nameOf(play.spy.spyId)}</p>
-              <p>Location: {play.spy.location}</p>
-            </div>
-          ) : null}
-        </>
+        <SpyHunt
+          room={room}
+          you={you}
+          youId={youId}
+          isHost={isHost}
+          hold={hold}
+          setHold={setHold}
+          setSeenCard={setSeenCard}
+          act={act}
+          nameOf={nameOf}
+          crossed={spyCrossed}
+          setCrossed={setSpyCrossed}
+          guessing={spyGuessing}
+          setGuessing={setSpyGuessing}
+          accusing={spyAccusing}
+          setAccusing={setSpyAccusing}
+        />
       ) : null}
 
       {play.game === 'sketch' && play.sketch ? (
@@ -674,6 +638,238 @@ function DialReveal({
   );
 }
 
+function SpyHunt({
+  room,
+  you,
+  youId,
+  isHost,
+  hold,
+  setHold,
+  setSeenCard,
+  act,
+  nameOf,
+  crossed,
+  setCrossed,
+  guessing,
+  setGuessing,
+  accusing,
+  setAccusing,
+}: {
+  room: PublicRoom;
+  you: PrivateView | null;
+  youId: string;
+  isHost: boolean;
+  hold: boolean;
+  setHold: (value: boolean) => void;
+  setSeenCard: (value: boolean) => void;
+  act: (payload: PlayPayload) => void;
+  nameOf: (id?: string) => string;
+  crossed: string[];
+  setCrossed: (value: string[]) => void;
+  guessing: boolean;
+  setGuessing: (value: boolean) => void;
+  accusing: boolean;
+  setAccusing: (value: boolean) => void;
+}) {
+  const play = room.play!;
+  const spy = play.spy!;
+  const card = you?.play?.spy;
+  const voting = play.phase === 'spy-accuse' || play.phase === 'spy-final-vote';
+  const canGuess = Boolean(card?.isSpy) && (play.phase === 'spy-talk' || play.phase === 'spy-final');
+  const blocked = spy.blockedAskId;
+  const targets = room.players.filter((player) => player.id !== spy.askerId && player.id !== blocked);
+
+  return (
+    <>
+      {play.phase !== 'spy-reveal' ? (
+        <HoldCard
+          hold={hold}
+          setHold={setHold}
+          setSeenCard={setSeenCard}
+          lines={
+            card?.isSpy
+              ? ['You are the SPY', 'Blend in and figure out the location.']
+              : [card?.location ?? 'Secret location', `Role: ${card?.role ?? ''}`, 'Ask questions that prove you know the place without giving it away.']
+          }
+        >
+          {canGuess && hold ? (
+            <button
+              className="btn secondary"
+              data-testid="spy-guess-open"
+              onPointerDown={(event) => {
+                event.stopPropagation();
+                setGuessing(true);
+              }}
+            >
+              I'm the spy — guess the location
+            </button>
+          ) : null}
+        </HoldCard>
+      ) : null}
+
+      {spy.paused ? <div className="badge">Timer paused</div> : null}
+
+      {play.phase === 'spy-talk' ? (
+        <>
+          <p data-testid="spy-now-asking">
+            {spy.answeringId ? `${nameOf(spy.answeringId)} is answering ${nameOf(spy.askerId)}` : `Now asking: ${nameOf(spy.askerId)}`}
+          </p>
+          {spy.askerId === youId && !spy.answeringId ? (
+            <div className="stack">
+              <p className="small">Tap who you are asking. Questions are out loud.</p>
+              {targets.map((player) => (
+                <button key={player.id} className="vote-btn" data-testid="spy-ask-player" onClick={() => act({ kind: 'spyAsk', to: player.id })}>
+                  {player.avatar} {player.name}
+                </button>
+              ))}
+            </div>
+          ) : null}
+          {spy.answeringId === youId ? (
+            <button className="btn" data-testid="spy-answered" onClick={() => act({ kind: 'spyAnswered' })}>
+              I answered
+            </button>
+          ) : null}
+          {blocked && spy.askerId === youId && !spy.answeringId ? (
+            <p className="small muted">You cannot ask {nameOf(blocked)} back.</p>
+          ) : null}
+          {!spy.accusedIds.includes(youId) ? (
+            accusing ? (
+              <div className="stack">
+                <p className="small">Who are you accusing?</p>
+                {room.players
+                  .filter((player) => player.id !== youId)
+                  .map((player) => (
+                    <button
+                      key={player.id}
+                      className="vote-btn"
+                      data-testid="spy-accuse-player"
+                      onClick={() => {
+                        setAccusing(false);
+                        act({ kind: 'spyAccuse', targetId: player.id });
+                      }}
+                    >
+                      {player.avatar} {player.name}
+                    </button>
+                  ))}
+                <button className="btn ghost" onClick={() => setAccusing(false)}>
+                  Cancel
+                </button>
+              </div>
+            ) : (
+              <button className="btn secondary" data-testid="spy-accuse" onClick={() => setAccusing(true)}>
+                Accuse
+              </button>
+            )
+          ) : (
+            <p className="small muted">You already used your accusation.</p>
+          )}
+          {isHost ? (
+            <button className="btn secondary" data-testid="skip-timer" onClick={() => act({ kind: 'skipTimer' })}>
+              Time's up
+            </button>
+          ) : null}
+        </>
+      ) : null}
+
+      {play.phase === 'spy-final' ? (
+        <>
+          <p>The spy may still guess the location before accusations begin.</p>
+          {isHost ? (
+            <button className="btn" data-testid="spy-start-final" onClick={() => act({ kind: 'spyStartFinal' })}>
+              Start final accusations
+            </button>
+          ) : (
+            <p className="muted">Waiting for the host to start final accusations.</p>
+          )}
+        </>
+      ) : null}
+
+      {play.phase === 'spy-nominate' ? (
+        <>
+          <p data-testid="spy-nominator">Nominating: {nameOf(spy.nominatorId)}</p>
+          {spy.nominatorId === youId
+            ? room.players
+                .filter((player) => player.id !== youId)
+                .map((player) => (
+                  <button key={player.id} className="vote-btn" data-testid="spy-nominate" onClick={() => act({ kind: 'spyNominate', targetId: player.id })}>
+                    {player.avatar} {player.name}
+                  </button>
+                ))
+            : <p className="muted">Waiting for {nameOf(spy.nominatorId)} to nominate.</p>}
+        </>
+      ) : null}
+
+      {voting && spy.accusation ? (
+        <div className="stack" data-testid="spy-vote">
+          <p>
+            {nameOf(spy.accusation.accuserId)} accused {nameOf(spy.accusation.suspectId)}.
+          </p>
+          {youId === spy.accusation.suspectId ? (
+            <p className="muted">You are accused. Everyone else votes.</p>
+          ) : spy.accusation.votes[youId] !== undefined ? (
+            <p className="muted">Vote locked. Waiting for everyone else.</p>
+          ) : (
+            <>
+              <button className="btn" data-testid="spy-vote-yes" onClick={() => act({ kind: 'spyVote', yes: true })}>
+                Yes, convict
+              </button>
+              <button className="btn secondary" data-testid="spy-vote-no" onClick={() => act({ kind: 'spyVote', yes: false })}>
+                No
+              </button>
+            </>
+          )}
+        </div>
+      ) : null}
+
+      {play.phase !== 'spy-reveal' && !voting ? (
+        <div className="stack">
+          <p className="small">{guessing ? 'Pick the location. A wrong guess ends the round.' : 'Possible locations. Tap to cross one off. Only you see your marks.'}</p>
+          <div className="spy-grid" data-testid="spy-locations">
+            {spy.locations.map((location) => {
+              const off = crossed.includes(location);
+              return (
+                <button
+                  key={location}
+                  className={`spy-loc ${off ? 'crossed' : ''}`}
+                  data-testid={guessing ? 'spy-guess' : 'spy-location'}
+                  onClick={() => {
+                    if (guessing) {
+                      setGuessing(false);
+                      act({ kind: 'spyGuess', location });
+                      return;
+                    }
+                    setCrossed(off ? crossed.filter((item) => item !== location) : [...crossed, location]);
+                  }}
+                >
+                  {location}
+                </button>
+              );
+            })}
+          </div>
+          {guessing ? (
+            <button className="btn ghost" onClick={() => setGuessing(false)}>
+              Cancel guess
+            </button>
+          ) : null}
+        </div>
+      ) : null}
+
+      {play.phase === 'spy-reveal' ? (
+        <div className="stack" data-testid="premium-reveal">
+          <p>Location: {spy.location}</p>
+          <p>Spy: {nameOf(spy.spyId)}</p>
+          {spy.spyGuess ? <p>Spy guessed: {spy.spyGuess}</p> : null}
+          {room.players.map((player) => (
+            <p key={player.id} className="small" data-testid="spy-role-row">
+              {player.name}: {spy.roles?.[player.id] ?? '—'} · +{play.scoreDeltas?.[player.id] ?? 0}
+            </p>
+          ))}
+        </div>
+      ) : null}
+    </>
+  );
+}
+
 function titleFor(phase: string): string {
   if (phase.includes('reveal')) return 'Reveal';
   if (phase.includes('vote')) return 'Vote';
@@ -686,7 +882,9 @@ function Timer({ endsAt }: { endsAt: number }) {
     const id = window.setInterval(() => setLeft(Math.max(0, Math.ceil((endsAt - Date.now()) / 1000))), 250);
     return () => window.clearInterval(id);
   }, [endsAt]);
-  return <div className="badge">{left}s left</div>;
+  const minutes = Math.floor(left / 60);
+  const seconds = String(left % 60).padStart(2, '0');
+  return <div className="badge">{left >= 60 ? `${minutes}:${seconds}` : `${left}s`} left</div>;
 }
 
 function HoldCard({
@@ -694,11 +892,13 @@ function HoldCard({
   setHold,
   setSeenCard,
   lines,
+  children,
 }: {
   hold: boolean;
   setHold: (value: boolean) => void;
   setSeenCard: (value: boolean) => void;
   lines: string[];
+  children?: ReactNode;
 }) {
   return (
     <div
@@ -716,6 +916,7 @@ function HoldCard({
           {lines.map((line) => (
             <p key={line}>{line}</p>
           ))}
+          {children}
         </div>
       ) : (
         <p>Hold to reveal</p>

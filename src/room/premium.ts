@@ -24,7 +24,9 @@ import {
   scoreRankRound,
   scoreSpyRound,
   scoreTruths,
+  spyAskTargets,
   type NightRole,
+  type SpyOutcome,
 } from '../games/premiumLogic';
 import { fuzzyMatch } from '../games/normalize';
 import { TurnRotation } from '../games/rotation';
@@ -63,10 +65,10 @@ export class PremiumRuntime {
     private familyFilter: () => boolean,
   ) {}
 
-  start(game: GameId, players: Player[]): string | null {
+  start(game: GameId, players: Player[], options?: { spyTimerSec?: number; hostId?: string }): string | null {
     this.secrets = {};
     const ids = players.map((player) => player.id);
-    if (game === 'spy') return this.startSpy(ids);
+    if (game === 'spy') return this.startSpy(players, options?.hostId ?? ids[0]!, options?.spyTimerSec ?? 480);
     if (game === 'sketch') return this.startSketch(ids);
     if (game === 'dial') return this.startDial(ids);
     if (game === 'herd') return this.startHerd();
@@ -88,8 +90,7 @@ export class PremiumRuntime {
         spy: {
           isSpy,
           location: isSpy ? undefined : this.secrets.location,
-          role: this.secrets.spyRoles?.[playerId] ?? 'Guest',
-          locations: SPY_LOCATIONS.map((item) => item.name),
+          role: isSpy ? 'Spy' : (this.secrets.spyRoles?.[playerId] ?? 'Guest'),
         },
       };
     }
@@ -132,7 +133,7 @@ export class PremiumRuntime {
       this.expireTimer(players);
       return null;
     }
-    if (game === 'spy') return this.applySpy(actorId, payload, players);
+    if (game === 'spy') return this.applySpy(actorId, payload, players, hostId);
     if (game === 'sketch') return this.applySketch(actorId, payload, players);
     if (game === 'dial') return this.applyDial(actorId, payload, players);
     if (game === 'herd') return this.applyHerd(actorId, payload, players);
@@ -154,7 +155,7 @@ export class PremiumRuntime {
   botAct(bot: Player, players: Player[]): boolean {
     if (!this.play) return false;
     const play = this.play;
-    if (play.submittedIds.includes(bot.id) && play.phase !== 'spy-talk' && play.phase !== 'night-night' && play.phase !== 'truths-vote') {
+    if (play.submittedIds.includes(bot.id) && !play.phase.startsWith('spy-') && play.phase !== 'night-night' && play.phase !== 'truths-vote') {
       return false;
     }
     if (play.game === 'spy') return this.botSpy(bot, players);
@@ -192,82 +193,168 @@ export class PremiumRuntime {
     return this.play?.scoreDeltas ?? Object.fromEntries(players.map((player) => [player.id, 0]));
   }
 
-  private startSpy(ids: string[]): string | null {
-    const assigned = assignSpy(ids, SPY_LOCATIONS.map((item) => item.name), this.rng);
+  private startSpy(players: Player[], hostId: string, timerSec: number): string | null {
+    const ids = players.map((player) => player.id);
+    const assigned = assignSpy(ids, SPY_LOCATIONS, this.rng);
     this.secrets.spyId = assigned.spyId;
     this.secrets.location = assigned.location;
     this.secrets.spyRoles = assigned.roles;
-    const order = shuffle(ids, this.rng);
+    const askerId = ids[Math.floor(this.rng() * ids.length)] ?? ids[0]!;
     this.play = {
       game: 'spy',
       phase: 'spy-talk',
       step: 'Step 1 of 3 · Ask questions',
-      instruction: 'Ask someone a question about the secret place. The spy is listening.',
-      timerEndsAt: Date.now() + 90000,
+      instruction: 'Ask questions out loud. The spy does not know the location.',
+      timerEndsAt: Date.now() + timerSec * 1000,
       submittedIds: [],
       spy: {
         locations: SPY_LOCATIONS.map((item) => item.name),
-        askerId: order[0],
-        targetId: order[1],
-        log: [],
-        votes: {},
+        askerId,
+        accusedIds: [],
+        nominatedIds: [],
+        nominatorOrder: [hostId, ...ids.filter((id) => id !== hostId)],
+        askCount: 0,
       },
     };
     return null;
   }
 
-  private applySpy(actorId: string, payload: PlayPayload, players: Player[]): string | null {
+  private applySpy(actorId: string, payload: PlayPayload, players: Player[], hostId: string): string | null {
     const spy = this.play?.spy;
     if (!this.play || !spy) return 'No spy round';
+    const ids = players.map((player) => player.id);
+
     if (payload.kind === 'spyGuess') {
       if (actorId !== this.secrets.spyId) return 'Only the spy can guess the location';
+      if (this.play.phase !== 'spy-talk' && this.play.phase !== 'spy-final') return 'Wait until the vote is over';
+      if (!spy.locations.includes(payload.location)) return 'Pick a location from the list';
       spy.spyGuess = payload.location;
       const correct = payload.location === this.secrets.location;
-      this.finishSpy(players, null, true, correct);
+      this.finishSpy(players, { kind: 'spy-guess', correct }, correct ? 'The spy guessed the location.' : 'The spy guessed the wrong location.');
       return null;
     }
+
     if (this.play.phase === 'spy-talk' && payload.kind === 'spyAsk') {
       if (actorId !== spy.askerId) return 'Wait for your turn to ask';
-      spy.log.push({ from: actorId, to: payload.to, q: sanitizeText(payload.text, this.familyFilter()) });
-      spy.targetId = payload.to;
+      if (spy.answeringId) return 'Wait for the answer';
+      if (!spyAskTargets(ids, actorId, spy.blockedAskId).includes(payload.to)) return 'You cannot ask that player';
+      spy.answeringId = payload.to;
+      this.play.instruction = 'Answer out loud, then tap I answered.';
       return null;
     }
-    if (this.play.phase === 'spy-talk' && payload.kind === 'spyAnswer') {
-      const last = spy.log[spy.log.length - 1];
-      if (!last || last.to !== actorId) return 'Nobody asked you yet';
-      last.a = sanitizeText(payload.text, this.familyFilter());
-      const ids = players.map((player) => player.id);
-      const next = ids[(ids.indexOf(actorId) + 1) % ids.length]!;
-      spy.askerId = next;
-      spy.targetId = ids.find((id) => id !== next) ?? next;
+
+    if (this.play.phase === 'spy-talk' && payload.kind === 'spyAnswered') {
+      if (actorId !== spy.answeringId) return 'Wait until you are asked';
+      spy.blockedAskId = spy.askerId;
+      spy.askerId = actorId;
+      spy.answeringId = undefined;
+      spy.askCount += 1;
+      this.play.instruction = 'Ask questions out loud. The spy does not know the location.';
       return null;
     }
-    if (this.play.phase === 'spy-vote' && payload.kind === 'vote') {
-      spy.votes[actorId] = payload.targetId;
-      this.play.submittedIds = Object.keys(spy.votes);
-      if (this.play.submittedIds.length >= players.length) {
-        this.finishSpy(players, majorityVote(spy.votes, players.map((player) => player.id)), false, false);
-      }
+
+    if (this.play.phase === 'spy-talk' && payload.kind === 'spyAccuse') {
+      if (spy.accusedIds.includes(actorId)) return 'You already accused someone this round';
+      if (payload.targetId === actorId || !ids.includes(payload.targetId)) return 'Pick another player';
+      spy.accusedIds = [...spy.accusedIds, actorId];
+      spy.remainingMs = Math.max(0, (this.play.timerEndsAt ?? Date.now()) - Date.now());
+      spy.paused = true;
+      this.play.timerEndsAt = undefined;
+      spy.accusation = { accuserId: actorId, suspectId: payload.targetId, votes: {}, final: false };
+      this.play.phase = 'spy-accuse';
+      this.play.step = 'Step 2 of 3 · Accusation';
+      this.play.instruction = 'Vote yes only if everyone should convict. It must be unanimous.';
       return null;
     }
+
+    if ((this.play.phase === 'spy-accuse' || this.play.phase === 'spy-final-vote') && payload.kind === 'spyVote') {
+      const accusation = spy.accusation;
+      if (!accusation) return 'No accusation right now';
+      if (actorId === accusation.suspectId) return 'The accused player does not vote';
+      if (accusation.votes[actorId] !== undefined) return 'Vote already locked';
+      accusation.votes[actorId] = payload.yes;
+      const voters = ids.filter((id) => id !== accusation.suspectId);
+      if (voters.every((id) => accusation.votes[id] !== undefined)) this.resolveSpyVote(players);
+      return null;
+    }
+
+    if (this.play.phase === 'spy-final' && payload.kind === 'spyStartFinal') {
+      if (actorId !== hostId) return 'Only the host can start the final accusations';
+      this.beginSpyNomination(players);
+      return null;
+    }
+
+    if (this.play.phase === 'spy-nominate' && payload.kind === 'spyNominate') {
+      if (actorId !== spy.nominatorId) return 'Wait for the current nominator';
+      if (payload.targetId === actorId || !ids.includes(payload.targetId)) return 'Pick another player';
+      spy.nominatedIds = [...spy.nominatedIds, actorId];
+      spy.accusation = { accuserId: actorId, suspectId: payload.targetId, votes: {}, final: true };
+      this.play.phase = 'spy-final-vote';
+      this.play.step = 'Step 2 of 3 · Final accusation';
+      this.play.instruction = 'Vote yes only if everyone should convict. It must be unanimous.';
+      return null;
+    }
+
     return 'That move is not available now';
   }
 
-  private finishSpy(players: Player[], votedOut: string | null, guessed: boolean, correct: boolean): void {
+  private resolveSpyVote(players: Player[]): void {
+    const spy = this.play?.spy;
+    const accusation = spy?.accusation;
+    if (!this.play || !spy || !accusation) return;
+    const voters = players.map((player) => player.id).filter((id) => id !== accusation.suspectId);
+    const convicted = voters.every((id) => accusation.votes[id] === true);
+    if (convicted) {
+      const caught = accusation.suspectId === this.secrets.spyId;
+      this.finishSpy(
+        players,
+        caught ? { kind: 'spy-caught', accuserId: accusation.accuserId } : { kind: 'innocent-convicted' },
+        caught ? 'The accused player was the spy.' : 'The accused player was not the spy.',
+      );
+      return;
+    }
+    spy.accusation = undefined;
+    if (accusation.final) {
+      this.beginSpyNomination(players);
+      return;
+    }
+    spy.paused = false;
+    this.play.timerEndsAt = Date.now() + (spy.remainingMs ?? 0);
+    spy.remainingMs = undefined;
+    this.play.phase = 'spy-talk';
+    this.play.step = 'Step 1 of 3 · Ask questions';
+    this.play.instruction = 'The vote was not unanimous. Questions continue.';
+  }
+
+  private beginSpyNomination(players: Player[]): void {
+    const spy = this.play?.spy;
+    if (!this.play || !spy) return;
+    const next = spy.nominatorOrder.find((id) => !spy.nominatedIds.includes(id) && players.some((player) => player.id === id));
+    if (!next) {
+      this.finishSpy(players, { kind: 'spy-survived' }, 'Nobody was convicted. The spy wins.');
+      return;
+    }
+    spy.nominatorId = next;
+    spy.accusation = undefined;
+    this.play.phase = 'spy-nominate';
+    this.play.step = 'Step 2 of 3 · Final accusation';
+    this.play.instruction = 'Nominate one player. A conviction must be unanimous.';
+    this.play.timerEndsAt = undefined;
+  }
+
+  private finishSpy(players: Player[], outcome: SpyOutcome, instruction: string): void {
     if (!this.play?.spy) return;
     this.play.phase = 'spy-reveal';
     this.play.step = 'Step 3 of 3 · Reveal';
-    this.play.instruction = 'The location and the spy are revealed.';
+    this.play.instruction = instruction;
     this.play.timerEndsAt = undefined;
+    this.play.spy.paused = false;
+    this.play.spy.accusation = undefined;
     this.play.spy.spyId = this.secrets.spyId;
     this.play.spy.location = this.secrets.location;
-    this.play.scoreDeltas = scoreSpyRound(
-      players.map((player) => player.id),
-      this.secrets.spyId!,
-      votedOut,
-      guessed,
-      correct,
-    );
+    this.play.spy.roles = { ...(this.secrets.spyRoles ?? {}) };
+    this.play.spy.outcome = outcome.kind;
+    this.play.scoreDeltas = scoreSpyRound(players.map((player) => player.id), this.secrets.spyId!, outcome);
   }
 
   private startSketch(ids: string[]): string | null {
@@ -829,10 +916,11 @@ export class PremiumRuntime {
   private expireTimer(players: Player[]): void {
     if (!this.play) return;
     if (this.play.game === 'spy' && this.play.phase === 'spy-talk') {
-      this.play.phase = 'spy-vote';
-      this.play.step = 'Step 2 of 3 · Vote';
-      this.play.instruction = 'Vote for who you think the spy is.';
+      this.play.phase = 'spy-final';
+      this.play.step = 'Step 2 of 3 · Time is up';
+      this.play.instruction = 'Time is up. The spy may still guess. Then final accusations begin.';
       this.play.timerEndsAt = undefined;
+      if (this.play.spy) this.play.spy.paused = false;
     }
     if (this.play.game === 'blitz' && this.play.phase === 'blitz-write') this.openBlitzReview(players);
     if (this.play.game === 'emoji' && this.play.phase === 'emoji-guess') this.finishEmoji(players);
@@ -848,26 +936,39 @@ export class PremiumRuntime {
     }
     if (this.play.phase === 'blitz-review') this.finishBlitz(players);
     if (this.play.phase === 'night-day') this.beginDayVote();
-    if (this.play.phase === 'spy-talk') this.expireTimer(players);
+    if (this.play.phase === 'spy-final') this.applySpy(players.find((player) => player.isHost)?.id ?? players[0]!.id, { kind: 'spyStartFinal' }, players, players.find((player) => player.isHost)?.id ?? players[0]!.id);
   }
 
   private botSpy(bot: Player, players: Player[]): boolean {
     const spy = this.play?.spy;
     if (!spy || !this.play) return false;
+    const hostId = players.find((player) => player.isHost)?.id ?? players[0]!.id;
     if (this.play.phase === 'spy-talk') {
-      const last = spy.log[spy.log.length - 1];
-      if (last && last.to === bot.id && !last.a) {
-        this.applySpy(bot.id, { kind: 'spyAnswer', text: pickOne(['Pretty busy.', 'Lots of uniforms.', 'I mostly wait around.'], this.rng) }, players);
+      if (bot.id === this.secrets.spyId && spy.askCount >= 6 && this.rng() < 0.12) {
+        const guess = this.rng() < 0.45 ? this.secrets.location! : pickOne(spy.locations, this.rng);
+        this.applySpy(bot.id, { kind: 'spyGuess', location: guess }, players, hostId);
         return true;
       }
-      if (spy.askerId === bot.id && (!last || last.a)) {
-        const target = pickOne(players.filter((player) => player.id !== bot.id), this.rng);
-        this.applySpy(bot.id, { kind: 'spyAsk', to: target.id, text: pickOne(['What do people wear here?', 'Is it noisy?', 'Would you bring a jacket?'], this.rng) }, players);
+      if (spy.answeringId === bot.id) {
+        this.applySpy(bot.id, { kind: 'spyAnswered' }, players, hostId);
+        return true;
+      }
+      if (spy.askerId === bot.id && !spy.answeringId) {
+        const targets = spyAskTargets(players.map((player) => player.id), bot.id, spy.blockedAskId);
+        if (!targets.length) return false;
+        this.applySpy(bot.id, { kind: 'spyAsk', to: pickOne(targets, this.rng) }, players, hostId);
         return true;
       }
     }
-    if (this.play.phase === 'spy-vote' && !spy.votes[bot.id]) {
-      this.applySpy(bot.id, { kind: 'vote', targetId: pickOne(players.filter((player) => player.id !== bot.id), this.rng).id }, players);
+    if ((this.play.phase === 'spy-accuse' || this.play.phase === 'spy-final-vote') && spy.accusation && bot.id !== spy.accusation.suspectId && spy.accusation.votes[bot.id] === undefined) {
+      const yes = spy.accusation.suspectId === this.secrets.spyId;
+      this.applySpy(bot.id, { kind: 'spyVote', yes }, players, hostId);
+      return true;
+    }
+    if (this.play.phase === 'spy-nominate' && spy.nominatorId === bot.id) {
+      const others = players.filter((player) => player.id !== bot.id);
+      const target = bot.id === this.secrets.spyId ? pickOne(others, this.rng) : (others.find((player) => player.id === this.secrets.spyId) ?? pickOne(others, this.rng));
+      this.applySpy(bot.id, { kind: 'spyNominate', targetId: target.id }, players, hostId);
       return true;
     }
     return false;

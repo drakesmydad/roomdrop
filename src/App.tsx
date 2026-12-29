@@ -1233,6 +1233,28 @@ function SettingsSheet({
             </button>
           );
         })}
+        {room.settings.game === 'spy' ? (
+          <div className="stack">
+            <p className="small">Spy Hunt timer</p>
+            {[
+              [20, '20 sec'],
+              [300, '5 min'],
+              [360, '6 min'],
+              [480, '8 min'],
+              [600, '10 min'],
+            ].map(([seconds, label]) => (
+              <button
+                key={seconds}
+                className={`btn ${room.settings.spyTimerSec === seconds ? '' : 'secondary'}`}
+                data-testid={`spy-timer-${seconds}`}
+                disabled={!isHost}
+                onClick={() => session.act({ type: 'setSpyTimer', seconds: Number(seconds) })}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        ) : null}
         {room.settings.game === 'odd' ? (
           <>
             <Toggle

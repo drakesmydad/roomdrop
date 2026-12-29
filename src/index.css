@@ -227,6 +227,24 @@ textarea.field { min-height: 88px; padding: 12px 14px; resize: none; }
   user-select: none;
   touch-action: none;
 }
+.spy-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.spy-loc {
+  min-height: 44px;
+  border-radius: 14px;
+  border: 1px solid var(--line);
+  background: #15192a;
+  color: var(--text);
+  padding: 8px;
+  text-align: left;
+}
+.spy-loc.crossed {
+  text-decoration: line-through;
+  opacity: 0.5;
+}
 .hold-card.open {
   border-style: solid;
   border-color: var(--accent);

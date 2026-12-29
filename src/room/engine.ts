@@ -75,6 +75,7 @@ export class RoomEngine {
       packIds: ['everyday', 'food', 'sports', 'bar'],
       twists: { ...DEFAULT_TWISTS },
       familyFilter: true,
+      spyTimerSec: 480,
     };
     this.room = {
       code: options.code,
@@ -135,6 +136,11 @@ export class RoomEngine {
         if (actorId !== this.room.hostId) return 'Only the host can change the filter';
         this.room.settings.familyFilter = action.familyFilter;
         return null;
+      case 'setSpyTimer':
+        if (actorId !== this.room.hostId) return 'Only the host can change the timer';
+        if (![20, 300, 360, 480, 600].includes(action.seconds)) return 'Pick a Spy Hunt timer';
+        this.room.settings.spyTimerSec = action.seconds;
+        return null;
       case 'startRound':
         if (actorId !== this.room.hostId) return 'Only the host can start';
         return this.startRound();
@@ -175,8 +181,11 @@ export class RoomEngine {
         this.room.play = undefined;
         this.premium.play = null;
         return null;
-      case 'play':
-        return this.premium.apply(actorId, action.payload, this.room.players, this.room.hostId);
+      case 'play': {
+        const error = this.premium.apply(actorId, action.payload, this.room.players, this.room.hostId);
+        if (!error) this.room.play = this.premium.play ?? undefined;
+        return error;
+      }
       default:
         return 'Unknown action';
     }
@@ -308,7 +317,10 @@ export class RoomEngine {
     if (game === 'fake') return this.startFake(packs);
     if (game === 'hot') return this.startHot(packs);
     if (isPremiumGame(game)) {
-      const error = this.premium.start(game, this.room.players);
+      const error = this.premium.start(game, this.room.players, {
+        spyTimerSec: this.room.settings.spyTimerSec ?? 480,
+        hostId: this.room.hostId,
+      });
       this.room.play = this.premium.play ?? undefined;
       this.room.phase = 'play';
       return error;
@@ -542,7 +554,7 @@ export class RoomEngine {
     if (phase === 'play') {
       const play = this.premium.play;
       if (!play) return;
-      if (play.phase === 'truths-reveal' || play.phase === 'sketch-reveal' || play.phase === 'blitz-review' || play.phase === 'night-day' || play.phase === 'spy-talk') {
+      if (play.phase === 'truths-reveal' || play.phase === 'sketch-reveal' || play.phase === 'blitz-review' || play.phase === 'night-day' || play.phase === 'spy-final') {
         this.premium.continue(this.room.players);
         this.room.play = this.premium.play ?? undefined;
         return;

@@ -134,6 +134,7 @@ export interface RoomSettings {
   packIds: string[];
   twists: OddTwists;
   familyFilter: boolean;
+  spyTimerSec: number;
 }
 
 export interface ChatLine {
@@ -176,12 +177,26 @@ export interface PlayPublic {
   spy?: {
     locations: string[];
     askerId?: string;
-    targetId?: string;
-    log: Array<{ from: string; to: string; q: string; a?: string }>;
-    votes: Record<string, string>;
+    answeringId?: string;
+    blockedAskId?: string;
+    accusedIds: string[];
+    accusation?: {
+      accuserId: string;
+      suspectId: string;
+      votes: Record<string, boolean>;
+      final: boolean;
+    };
+    nominatorId?: string;
+    nominatedIds: string[];
+    nominatorOrder: string[];
+    remainingMs?: number;
+    paused?: boolean;
+    askCount: number;
     spyId?: string;
     location?: string;
+    roles?: Record<string, string>;
     spyGuess?: string;
+    outcome?: string;
   };
   sketch?: {
     turn: number;
@@ -319,7 +334,7 @@ export interface PrivateView {
   playerId: string;
   oddCard?: OddRoleCard;
   play?: {
-    spy?: { isSpy: boolean; location?: string; role: string; locations: string[] };
+    spy?: { isSpy: boolean; location?: string; role: string };
     sketch?: { prompt?: string; strokes?: Stroke[]; guess?: string };
     dial?: { target?: number };
     truths?: { cards: string[]; lieIndex: number };
@@ -345,6 +360,7 @@ export type RoomAction =
   | { type: 'setPacks'; packIds: string[] }
   | { type: 'setTwists'; twists: Partial<OddTwists> }
   | { type: 'setFilter'; familyFilter: boolean }
+  | { type: 'setSpyTimer'; seconds: number }
   | { type: 'startRound' }
   | { type: 'readyReveal' }
   | { type: 'submitClue'; text: string }
@@ -370,9 +386,13 @@ export type PlayPayload =
   | { kind: 'choice'; value: string }
   | { kind: 'truths'; truths: [string, string]; lie: string }
   | { kind: 'answers'; answers: Record<string, string>; done?: boolean }
-  | { kind: 'spyAsk'; to: string; text: string }
-  | { kind: 'spyAnswer'; text: string }
+  | { kind: 'spyAsk'; to: string }
+  | { kind: 'spyAnswered' }
+  | { kind: 'spyAccuse'; targetId: string }
+  | { kind: 'spyVote'; yes: boolean }
   | { kind: 'spyGuess'; location: string }
+  | { kind: 'spyNominate'; targetId: string }
+  | { kind: 'spyStartFinal' }
   | { kind: 'night'; targetId: string }
   | { kind: 'dummy' }
   | { kind: 'veto'; playerId: string; category: string }

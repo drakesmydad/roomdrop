@@ -85,14 +85,11 @@ async function playUntilLobby(page, shotName) {
       if (await votes.first().isEnabled()) await votes.first().click({ timeout: 800 }).catch(() => {});
     }
     await clickIf(page, 'skip-timer');
-    if (await page.getByTestId('spy-ask').count()) {
-      await page.getByTestId('spy-ask').fill('Is it indoors?');
-      await page.getByRole('button', { name: 'Ask' }).click({ timeout: 800 }).catch(() => {});
-    }
-    if (await page.getByTestId('spy-answer').count()) {
-      await page.getByTestId('spy-answer').fill('Sometimes');
-      await page.getByRole('button', { name: 'Answer' }).click({ timeout: 800 }).catch(() => {});
-    }
+    await clickIf(page, 'spy-ask-player');
+    await clickIf(page, 'spy-answered');
+    await clickIf(page, 'spy-start-final');
+    await clickIf(page, 'spy-nominate');
+    await clickIf(page, 'spy-vote-no');
     await clickIf(page, 'sketch-submit');
     if (await page.getByTestId('sketch-guess').count()) {
       await page.getByTestId('sketch-guess').fill('a weird animal');
