@@ -1103,7 +1103,7 @@ function paintSketch(canvas: HTMLCanvasElement, strokes: Stroke[]) {
   const ctx = canvas.getContext('2d');
   if (!ctx) return;
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  ctx.fillStyle = '#101422';
+  ctx.fillStyle = '#f7f4ec';
   ctx.fillRect(0, 0, rect.width, rect.height);
   const sx = rect.width / SKETCH_LOGICAL_WIDTH;
   const sy = rect.height / SKETCH_LOGICAL_HEIGHT;
