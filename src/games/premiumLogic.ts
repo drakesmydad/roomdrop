@@ -142,10 +142,33 @@ export function scoreTruths(
   return deltas;
 }
 
+export const BLITZ_BASE_POINTS = 100;
+export const BLITZ_ALLITERATION_POINTS = 200;
+
+export function blitzWords(answer: string): string[] {
+  return answer
+    .trim()
+    .split(/[^a-zA-Z0-9]+/)
+    .filter(Boolean);
+}
+
+export function blitzStartsWithLetter(answer: string, letter: string): boolean {
+  const first = blitzWords(answer)[0];
+  return Boolean(first && first[0]!.toLowerCase() === letter.toLowerCase());
+}
+
+export function blitzAlliteration(answer: string, letter: string): boolean {
+  const words = blitzWords(answer);
+  if (words.length < 2) return false;
+  const want = letter.toLowerCase();
+  return words.every((word) => word[0]!.toLowerCase() === want);
+}
+
 export function scoreBlitz(
   playerIds: string[],
   answers: Record<string, Record<string, string>>,
   vetoed: Record<string, string[]>,
+  letter: string,
 ): Record<string, number> {
   const deltas: Record<string, number> = {};
   for (const id of playerIds) deltas[id] = 0;
@@ -155,12 +178,15 @@ export function scoreBlitz(
     for (const id of playerIds) {
       const raw = answers[id]?.[category] ?? '';
       const key = normalizeAnswer(raw);
-      if (!key) continue;
+      if (!key || !blitzStartsWithLetter(raw, letter)) continue;
       if ((vetoed[id] ?? []).includes(category)) continue;
       seen[key] = [...(seen[key] ?? []), id];
     }
     for (const ids of Object.values(seen)) {
-      if (ids.length === 1) deltas[ids[0]!] = (deltas[ids[0]!] ?? 0) + 100;
+      if (ids.length !== 1) continue;
+      const id = ids[0]!;
+      const raw = answers[id]?.[category] ?? '';
+      deltas[id] = (deltas[id] ?? 0) + (blitzAlliteration(raw, letter) ? BLITZ_ALLITERATION_POINTS : BLITZ_BASE_POINTS);
     }
   }
   return deltas;

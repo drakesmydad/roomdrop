@@ -46,6 +46,7 @@ interface Secrets {
   seerPeek?: Record<string, string>;
   sketchChains?: Record<string, Array<{ playerId: string; kind: 'prompt' | 'draw' | 'guess'; text?: string; strokes?: Stroke[] }>>;
   sketchInbox?: Record<string, { prompt?: string; strokes?: Stroke[]; guess?: string }>;
+  blitzDrafts?: Record<string, Record<string, string>>;
 }
 
 export class PremiumRuntime {
@@ -104,6 +105,9 @@ export class PremiumRuntime {
     if (play.game === 'emoji') {
       return { emoji: { title: play.emoji?.clueGiverId === playerId ? this.secrets.emojiTitle : undefined } };
     }
+    if (play.game === 'blitz') {
+      return { blitz: { answers: this.secrets.blitzDrafts?.[playerId] ?? {} } };
+    }
     if (play.game === 'rank') {
       return { rank: { items: play.rank?.items ?? [] } };
     }
@@ -134,7 +138,7 @@ export class PremiumRuntime {
     if (game === 'herd') return this.applyHerd(actorId, payload, players);
     if (game === 'guess') return this.applyGuess(actorId, payload, players);
     if (game === 'truths') return this.applyTruths(actorId, payload, players);
-    if (game === 'blitz') return this.applyBlitz(actorId, payload, players);
+    if (game === 'blitz') return this.applyBlitz(actorId, payload, players, hostId);
     if (game === 'emoji') return this.applyEmoji(actorId, payload, players);
     if (game === 'rank') return this.applyRank(actorId, payload, players);
     if (game === 'night') return this.applyNight(actorId, payload, players);
@@ -175,7 +179,7 @@ export class PremiumRuntime {
       const letter = play.blitz?.letter ?? 'S';
       const answers: Record<string, string> = {};
       for (const category of play.blitz?.categories ?? []) answers[category] = `${letter.toLowerCase()}${category.split(' ')[0]}`;
-      this.applyBlitz(bot.id, { kind: 'answers', answers }, players);
+      this.applyBlitz(bot.id, { kind: 'answers', answers, done: true }, players, bot.id);
       return true;
     }
     if (play.game === 'emoji') return this.botEmoji(bot, players);
@@ -560,39 +564,57 @@ export class PremiumRuntime {
         vetoes: {},
       },
     };
+    this.secrets.blitzDrafts = {};
     return null;
   }
 
-  private applyBlitz(actorId: string, payload: PlayPayload, players: Player[]): string | null {
+  private applyBlitz(actorId: string, payload: PlayPayload, players: Player[], hostId: string): string | null {
     const blitz = this.play?.blitz;
     if (!this.play || !blitz) return 'No blitz round';
     if (this.play.phase === 'blitz-write' && payload.kind === 'answers') {
-      blitz.answers[actorId] = payload.answers;
-      this.play.submittedIds = Object.keys(blitz.answers);
-      if (this.play.submittedIds.length >= players.length) this.openBlitzReview();
+      const clean: Record<string, string> = {};
+      for (const category of blitz.categories) {
+        clean[category] = sanitizeText(payload.answers[category] ?? '', this.familyFilter()).slice(0, 40);
+      }
+      this.secrets.blitzDrafts = { ...(this.secrets.blitzDrafts ?? {}), [actorId]: clean };
+      if (payload.done && !this.play.submittedIds.includes(actorId)) this.play.submittedIds = [...this.play.submittedIds, actorId];
+      if (this.play.submittedIds.length >= players.length) this.openBlitzReview(players);
       return null;
     }
-    if (this.play.phase === 'blitz-review' && payload.kind === 'veto') {
-      blitz.vetoes[payload.playerId] = [...(blitz.vetoes[payload.playerId] ?? []), payload.category];
+    if ((this.play.phase === 'blitz-review' || this.play.phase === 'blitz-reveal') && payload.kind === 'veto') {
+      if (actorId !== hostId) return 'Only the host can throw out an answer';
+      if (this.play.phase === 'blitz-reveal') return 'Scores are locked';
+      const current = blitz.vetoes[payload.playerId] ?? [];
+      blitz.vetoes[payload.playerId] = current.includes(payload.category)
+        ? current.filter((category) => category !== payload.category)
+        : [...current, payload.category];
+      this.play.scoreDeltas = scoreBlitz(players.map((player) => player.id), blitz.answers, blitz.vetoes, blitz.letter);
       return null;
     }
     return 'That move is not available now';
   }
 
-  private openBlitzReview(): void {
-    if (!this.play) return;
+  private openBlitzReview(players: Player[]): void {
+    if (!this.play?.blitz) return;
+    this.play.blitz.answers = { ...(this.secrets.blitzDrafts ?? {}) };
+    this.play.scoreDeltas = scoreBlitz(
+      players.map((player) => player.id),
+      this.play.blitz.answers,
+      this.play.blitz.vetoes,
+      this.play.blitz.letter,
+    );
     this.play.phase = 'blitz-review';
     this.play.step = 'Step 2 of 3 · Check answers';
-    this.play.instruction = 'Tap thumbs-down on answers that do not fit. Duplicates already score zero.';
+    this.play.instruction = 'Host: tap an answer to throw it out. Tap again to restore it.';
     this.play.timerEndsAt = undefined;
   }
 
   finishBlitz(players: Player[]): void {
     if (!this.play?.blitz) return;
-    this.play.scoreDeltas = scoreBlitz(players.map((player) => player.id), this.play.blitz.answers, this.play.blitz.vetoes);
+    this.play.scoreDeltas = scoreBlitz(players.map((player) => player.id), this.play.blitz.answers, this.play.blitz.vetoes, this.play.blitz.letter);
     this.play.phase = 'blitz-reveal';
-    this.play.step = 'Step 3 of 3 · Reveal';
-    this.play.instruction = 'Unique answers score 100. Matching someone else scores 0.';
+    this.play.step = 'Step 3 of 3 · Scores locked';
+    this.play.instruction = 'Scores are locked. Unique answers score 100. Alliteration scores 200.';
   }
 
   private startEmoji(ids: string[]): string | null {
@@ -812,7 +834,7 @@ export class PremiumRuntime {
       this.play.instruction = 'Vote for who you think the spy is.';
       this.play.timerEndsAt = undefined;
     }
-    if (this.play.game === 'blitz' && this.play.phase === 'blitz-write') this.openBlitzReview();
+    if (this.play.game === 'blitz' && this.play.phase === 'blitz-write') this.openBlitzReview(players);
     if (this.play.game === 'emoji' && this.play.phase === 'emoji-guess') this.finishEmoji(players);
     if (this.play.game === 'night' && this.play.phase === 'night-day') this.beginDayVote();
   }

@@ -68,16 +68,40 @@ describe('premium games', () => {
     expect(deltas.c).toBe(0);
   });
 
-  it('zeros duplicate blitz answers', () => {
+  it('zeros duplicate blitz answers and requires the round letter', () => {
     const deltas = scoreBlitz(
       ['a', 'b'],
       { a: { Fruit: 'Apple' }, b: { Fruit: 'apple' } },
       {},
+      'A',
     );
     expect(deltas.a).toBe(0);
     expect(deltas.b).toBe(0);
-    const unique = scoreBlitz(['a', 'b'], { a: { Fruit: 'Apple' }, b: { Fruit: 'Banana' } }, {});
+    const unique = scoreBlitz(['a', 'b'], { a: { Fruit: 'Apple' }, b: { Fruit: 'Apricot' } }, {}, 'A');
     expect(unique.a).toBe(100);
+    expect(unique.b).toBe(100);
+    const wrongLetter = scoreBlitz(['a'], { a: { Fruit: 'Banana' } }, {}, 'A');
+    expect(wrongLetter.a).toBe(0);
+  });
+
+  it('doubles strict alliteration and keeps mixed phrases at normal points', () => {
+    const deltas = scoreBlitz(
+      ['a', 'b'],
+      { a: { Food: 'Big Bear Bowl' }, b: { Food: 'Big Apple' } },
+      {},
+      'B',
+    );
+    expect(deltas.a).toBe(200);
+    expect(deltas.b).toBe(100);
+  });
+
+  it('lets the host throw out an answer and restore it', () => {
+    const answers = { a: { Fruit: 'Apple' }, b: { Fruit: 'Apricot' } };
+    const thrown = scoreBlitz(['a', 'b'], answers, { a: ['Fruit'] }, 'A');
+    expect(thrown.a).toBe(0);
+    expect(thrown.b).toBe(100);
+    const restored = scoreBlitz(['a', 'b'], answers, { a: [] }, 'A');
+    expect(restored.a).toBe(100);
   });
 
   it('fuzzy matches emoji guesses', () => {

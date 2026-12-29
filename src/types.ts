@@ -326,6 +326,7 @@ export interface PrivateView {
     emoji?: { title?: string };
     rank?: { items: string[] };
     night?: { role: string; teammates: string[]; seerResult?: string };
+    blitz?: { answers: Record<string, string> };
     spectator?: boolean;
   };
 }
@@ -368,7 +369,7 @@ export type PlayPayload =
   | { kind: 'vote'; targetId: string }
   | { kind: 'choice'; value: string }
   | { kind: 'truths'; truths: [string, string]; lie: string }
-  | { kind: 'answers'; answers: Record<string, string> }
+  | { kind: 'answers'; answers: Record<string, string>; done?: boolean }
   | { kind: 'spyAsk'; to: string; text: string }
   | { kind: 'spyAnswer'; text: string }
   | { kind: 'spyGuess'; location: string }

@@ -48,9 +48,9 @@ const STEPS: Record<GameId, [string, string, string]> = {
     'Spotting a lie scores 100. Fooling someone scores 50.',
   ],
   blitz: [
-    'A letter and five categories appear. You have 60 seconds.',
-    'Type answers that start with that letter.',
-    'Unique answers score. Matching someone else scores zero.',
+    'A letter and five categories appear. You have 60 seconds. Answers save as you type.',
+    'Only answers that start with the letter count. Every word starting with it scores double.',
+    'The host can throw out answers. Unique answers score. Matching someone else scores zero.',
   ],
   emoji: [
     'One player turns a title into a short emoji clue.',

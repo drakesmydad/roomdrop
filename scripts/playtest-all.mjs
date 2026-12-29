@@ -127,7 +127,8 @@ async function playUntilLobby(page, shotName) {
       const inputs = page.getByTestId('blitz-input');
       const n = await inputs.count();
       for (let j = 0; j < n; j += 1) await inputs.nth(j).fill('Sunny');
-      await clickIf(page, 'blitz-submit');
+      await page.waitForTimeout(500);
+      await clickIf(page, 'skip-timer');
     }
     if (await page.getByTestId('emoji-grid').count()) {
       await page.locator('.emoji-key').first().click({ timeout: 800 }).catch(() => {});

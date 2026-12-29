@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { EMOJI_CATEGORIES, searchEmojis } from '../games/emojiCatalog';
-import { RANK_POSITION_POINTS, rankGuesstimates, rankMarks, scoreRank } from '../games/premiumLogic';
+import { BLITZ_ALLITERATION_POINTS, RANK_POSITION_POINTS, blitzAlliteration, rankGuesstimates, rankMarks, scoreRank } from '../games/premiumLogic';
 import { session } from '../session';
 import type { PlayPayload, PrivateView, PublicRoom, Stroke } from '../types';
 import { DIAL_TARGET_COLOR, DialFace, dialPlayerColor } from './DialFace';
@@ -48,6 +48,27 @@ export function PremiumPlay({
     setOrder(play?.rank?.items ?? []);
     setChainStep(0);
   }, [play?.phase, play?.sketch?.turn, play?.truths?.index]);
+
+  const blitzHydrated = useRef(false);
+  useEffect(() => {
+    if (play?.phase !== 'blitz-write') {
+      blitzHydrated.current = false;
+      return;
+    }
+    if (blitzHydrated.current) return;
+    const saved = you?.play?.blitz?.answers;
+    if (!saved) return;
+    setAnswers(saved);
+    blitzHydrated.current = true;
+  }, [play?.phase, you?.play?.blitz?.answers]);
+
+  useEffect(() => {
+    if (play?.phase !== 'blitz-write' || play.submittedIds.includes(youId) || !blitzHydrated.current) return;
+    const timer = window.setTimeout(() => {
+      session.act({ type: 'play', payload: { kind: 'answers', answers } });
+    }, 400);
+    return () => window.clearTimeout(timer);
+  }, [answers, play?.phase, play?.submittedIds, youId]);
 
   if (!play) return null;
   const submitted = play.submittedIds.includes(youId);
@@ -338,30 +359,49 @@ export function PremiumPlay({
                   className="field"
                   data-testid="blitz-input"
                   placeholder={category}
+                  disabled={submitted}
                   value={answers[category] ?? ''}
                   onChange={(event) => setAnswers({ ...answers, [category]: event.target.value })}
+                  onBlur={() => act({ kind: 'answers', answers })}
                 />
               ))
             : null}
           {play.phase === 'blitz-write' ? (
-            <button className="btn" data-testid="blitz-submit" disabled={submitted} onClick={() => act({ kind: 'answers', answers })}>
-              Submit answers
-            </button>
+            <>
+              <p className="small muted">Answers save as you type. I’m done is optional.</p>
+              <button className="btn" data-testid="blitz-submit" disabled={submitted} onClick={() => act({ kind: 'answers', answers, done: true })}>
+                I’m done
+              </button>
+            </>
           ) : null}
           {play.phase === 'blitz-review' || play.phase === 'blitz-reveal' ? (
-            <div data-testid="premium-reveal">
+            <div className="stack" data-testid="premium-reveal">
+              <p className="small">{isHost && play.phase === 'blitz-review' ? 'Host: tap an answer to throw it out' : 'Struck answers score 0.'}</p>
               {room.players.map((player) => (
-                <div key={player.id}>
-                  <strong>{player.name}</strong>
-                  {play.blitz!.categories.map((category) => (
-                    <button
-                      key={category}
-                      className="vote-btn"
-                      onClick={() => act({ kind: 'veto', playerId: player.id, category })}
-                    >
-                      {category}: {play.blitz!.answers[player.id]?.[category] || '—'} 👎
-                    </button>
-                  ))}
+                <div key={player.id} className="rank-card" data-testid="blitz-player-card">
+                  <div className="spread">
+                    <strong>{player.name}</strong>
+                    <span className="badge">+{play.scoreDeltas?.[player.id] ?? 0}</span>
+                  </div>
+                  {play.blitz!.categories.map((category) => {
+                    const answer = play.blitz!.answers[player.id]?.[category] || '';
+                    const thrown = (play.blitz!.vetoes[player.id] ?? []).includes(category);
+                    const bonus = !thrown && blitzAlliteration(answer, play.blitz!.letter);
+                    return (
+                      <button
+                        key={category}
+                        className={`vote-btn ${thrown ? 'blitz-out' : ''}`}
+                        data-testid="blitz-answer"
+                        disabled={!isHost || play.phase !== 'blitz-review'}
+                        onClick={() => act({ kind: 'veto', playerId: player.id, category })}
+                      >
+                        <span>
+                          {category}: <span className={thrown ? 'struck' : ''}>{answer || '—'}</span>
+                        </span>
+                        {bonus ? <span className="badge" data-testid="blitz-bonus">alliteration bonus · {BLITZ_ALLITERATION_POINTS}</span> : null}
+                      </button>
+                    );
+                  })}
                 </div>
               ))}
             </div>
@@ -485,7 +525,7 @@ export function PremiumPlay({
       {submitted && !/reveal|score|talk|night|day/.test(play.phase) ? <p className="muted">Locked in. Waiting for everyone else…</p> : null}
       {isHost && (play.phase.endsWith('-reveal') || play.phase.endsWith('-score') || play.phase === 'blitz-review' || play.phase === 'truths-reveal' || play.phase === 'night-reveal-end') && play.phase !== 'night-reveal' ? (
         <button className="btn" data-testid="continue" onClick={() => session.act({ type: 'continue' })}>
-          Continue
+          {play.phase === 'blitz-review' ? 'Confirm scores' : 'Continue'}
         </button>
       ) : null}
     </section>
