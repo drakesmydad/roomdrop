@@ -1140,10 +1140,10 @@ function botDoodle(rng: Rng): Stroke[] {
   const points: Array<[number, number]> = [];
   for (let i = 0; i < 16; i += 1) {
     const t = (i / 16) * Math.PI * 2;
-    points.push([80 + Math.cos(t) * 36, 80 + Math.sin(t) * 28]);
+    points.push([300 + Math.cos(t) * 120, 280 + Math.sin(t) * 90]);
   }
   return [
     { color, points },
-    { color: '#f6f3ea', points: [[50, 120], [110, 120], [80, 150], [50, 120]] },
+    { color: '#f6f3ea', points: [[180, 460], [420, 460], [300, 560], [180, 460]] },
   ];
 }

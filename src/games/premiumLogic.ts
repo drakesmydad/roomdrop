@@ -79,6 +79,9 @@ export function sketchStepKind(step: number): 'draw' | 'guess' {
   return step % 2 === 0 ? 'draw' : 'guess';
 }
 
+export const SKETCH_LOGICAL_WIDTH = 600;
+export const SKETCH_LOGICAL_HEIGHT = 800;
+
 export function simplifyStrokes(strokes: Array<{ color: string; points: Array<[number, number]> }>): Array<{ color: string; points: Array<[number, number]> }> {
   const simplified = strokes.slice(0, 48).map((stroke) => {
     const points: Array<[number, number]> = [];

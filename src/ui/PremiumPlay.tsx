@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { EMOJI_CATEGORIES, searchEmojis } from '../games/emojiCatalog';
-import { BLITZ_ALLITERATION_POINTS, RANK_POSITION_POINTS, blitzAlliteration, rankGuesstimates, rankMarks, scoreRank, simplifyStrokes } from '../games/premiumLogic';
+import { BLITZ_ALLITERATION_POINTS, RANK_POSITION_POINTS, SKETCH_LOGICAL_HEIGHT, SKETCH_LOGICAL_WIDTH, blitzAlliteration, rankGuesstimates, rankMarks, scoreRank, simplifyStrokes } from '../games/premiumLogic';
 import { session } from '../session';
 import type { PlayPayload, PrivateView, PublicRoom, Stroke } from '../types';
 import { DIAL_TARGET_COLOR, DialFace, dialPlayerColor } from './DialFace';
@@ -83,9 +83,9 @@ export function PremiumPlay({
   const nameOf = (id?: string) => room.players.find((player) => player.id === id)?.name ?? 'Someone';
 
   return (
-    <section className="card stack" data-testid={`game-${play.game}`}>
-      <h2>{titleFor(play.phase)}</h2>
-      <div className="banner">{play.instruction}</div>
+    <section className={`card stack ${play.phase === 'sketch-draw' ? 'sketch-draw' : ''}`} data-testid={`game-${play.game}`}>
+      {play.phase === 'sketch-draw' ? null : <h2>{titleFor(play.phase)}</h2>}
+      {play.phase === 'sketch-draw' ? null : <div className="banner">{play.instruction}</div>}
       {play.timerEndsAt ? <Timer endsAt={play.timerEndsAt} /> : null}
 
       {play.game === 'spy' && play.spy ? (
@@ -867,6 +867,12 @@ function SketchChain({
   draftRef.current = draft;
 
   useEffect(() => {
+    if (play.phase !== 'sketch-draw') return;
+    document.body.classList.add('sketch-drawing');
+    return () => document.body.classList.remove('sketch-drawing');
+  }, [play.phase]);
+
+  useEffect(() => {
     if (!play.timerEndsAt || submitted) return;
     if (play.phase !== 'sketch-draw' && play.phase !== 'sketch-guess') return;
     const wait = Math.max(0, play.timerEndsAt - Date.now());
@@ -886,7 +892,7 @@ function SketchChain({
     <>
       {play.phase === 'sketch-draw' ? (
         <>
-          <p data-testid="sketch-prompt">Draw: {you?.play?.sketch?.prompt ?? you?.play?.sketch?.guess ?? 'the last guess'}</p>
+          <p className="sketch-prompt" data-testid="sketch-prompt">Draw: {you?.play?.sketch?.prompt ?? you?.play?.sketch?.guess ?? 'the last guess'}</p>
           <SketchPad strokes={strokes} setStrokes={setStrokes} />
           <button className="btn" data-testid="sketch-submit" disabled={submitted} onClick={() => act({ kind: 'draw', strokes: simplifyStrokes(strokes) })}>
             Done
@@ -1035,6 +1041,33 @@ function VoteList({
   );
 }
 
+function paintSketch(canvas: HTMLCanvasElement, strokes: Stroke[]) {
+  const rect = canvas.getBoundingClientRect();
+  const dpr = window.devicePixelRatio || 1;
+  const pixelW = Math.max(1, Math.round(rect.width * dpr));
+  const pixelH = Math.max(1, Math.round(rect.height * dpr));
+  if (canvas.width !== pixelW || canvas.height !== pixelH) {
+    canvas.width = pixelW;
+    canvas.height = pixelH;
+  }
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.fillStyle = '#101422';
+  ctx.fillRect(0, 0, rect.width, rect.height);
+  const sx = rect.width / SKETCH_LOGICAL_WIDTH;
+  const sy = rect.height / SKETCH_LOGICAL_HEIGHT;
+  ctx.lineWidth = Math.max(3, 5 * Math.min(sx, sy));
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  for (const stroke of strokes) {
+    ctx.strokeStyle = stroke.color;
+    ctx.beginPath();
+    stroke.points.forEach(([x, y], index) => (index === 0 ? ctx.moveTo(x * sx, y * sy) : ctx.lineTo(x * sx, y * sy)));
+    ctx.stroke();
+  }
+}
+
 function SketchPad({ strokes, setStrokes }: { strokes: Stroke[]; setStrokes: (strokes: Stroke[]) => void }) {
   const ref = useRef<HTMLCanvasElement>(null);
   const drawing = useRef(false);
@@ -1042,37 +1075,31 @@ function SketchPad({ strokes, setStrokes }: { strokes: Stroke[]; setStrokes: (st
   useEffect(() => {
     const canvas = ref.current;
     if (!canvas) return;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
-    ctx.fillStyle = '#101422';
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
-    for (const stroke of strokes) {
-      ctx.strokeStyle = stroke.color;
-      ctx.lineWidth = 4;
-      ctx.beginPath();
-      stroke.points.forEach(([x, y], index) => (index === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y)));
-      ctx.stroke();
-    }
+    const redraw = () => paintSketch(canvas, strokes);
+    redraw();
+    const observer = new ResizeObserver(redraw);
+    observer.observe(canvas);
+    return () => observer.disconnect();
   }, [strokes]);
   function pos(event: { currentTarget: HTMLCanvasElement; clientX: number; clientY: number }): [number, number] {
-    const canvas = event.currentTarget;
-    const rect = canvas.getBoundingClientRect();
-    return [((event.clientX - rect.left) * canvas.width) / rect.width, ((event.clientY - rect.top) * canvas.height) / rect.height];
+    const rect = event.currentTarget.getBoundingClientRect();
+    return [((event.clientX - rect.left) / rect.width) * SKETCH_LOGICAL_WIDTH, ((event.clientY - rect.top) / rect.height) * SKETCH_LOGICAL_HEIGHT];
   }
   return (
-    <div className="stack">
+    <div className="sketch-pad">
       <canvas
         ref={ref}
-        className="sketch"
+        className="sketch draw"
         data-testid="sketch-canvas"
-        width={300}
-        height={240}
         onPointerDown={(event) => {
+          event.preventDefault();
+          event.currentTarget.setPointerCapture(event.pointerId);
           drawing.current = true;
           setStrokes([...strokes, { color: color.current, points: [pos(event)] }]);
         }}
         onPointerMove={(event) => {
           if (!drawing.current) return;
+          event.preventDefault();
           const next = strokes.slice();
           const last = next[next.length - 1];
           if (!last) return;
@@ -1083,7 +1110,7 @@ function SketchPad({ strokes, setStrokes }: { strokes: Stroke[]; setStrokes: (st
           drawing.current = false;
         }}
       />
-      <div className="row">
+      <div className="row sketch-tools">
         {['#ff5a6a', '#ffc857', '#5dffb0'].map((item) => (
           <button key={item} className="icon-btn" style={{ background: item }} onClick={() => { color.current = item; }}>
             ●
@@ -1104,20 +1131,14 @@ function SketchView({ strokes, testId }: { strokes: Stroke[]; testId: string }) 
   const ref = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
     const canvas = ref.current;
-    const ctx = canvas?.getContext('2d');
-    if (!canvas || !ctx) return;
-    ctx.fillStyle = '#101422';
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
-    for (const stroke of strokes) {
-      ctx.strokeStyle = stroke.color;
-      ctx.lineWidth = 4;
-      ctx.lineCap = 'round';
-      ctx.beginPath();
-      stroke.points.forEach(([x, y], index) => (index === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y)));
-      ctx.stroke();
-    }
+    if (!canvas) return;
+    const redraw = () => paintSketch(canvas, strokes);
+    redraw();
+    const observer = new ResizeObserver(redraw);
+    observer.observe(canvas);
+    return () => observer.disconnect();
   }, [strokes]);
-  return <canvas ref={ref} className="sketch" data-testid={testId} data-strokes={strokes.length} width={300} height={240} />;
+  return <canvas ref={ref} className="sketch view" data-testid={testId} data-strokes={strokes.length} />;
 }
 
 function RankReveal({
