@@ -263,6 +263,25 @@ textarea.field { min-height: 88px; padding: 12px 14px; resize: none; }
   padding: 8px 12px;
   text-align: left;
 }
+.vote-btn.selected {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 28%, #15192a);
+  box-shadow: 0 0 0 2px var(--accent);
+}
+.vote-btn.own {
+  opacity: 0.55;
+}
+.vote-label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1;
+}
+.vote-check {
+  margin-left: auto;
+  font-weight: 900;
+  color: var(--accent);
+}
 
 .dock {
   position: sticky;

@@ -8,7 +8,7 @@ import {
   botOddVote,
   nextBotIdentity,
 } from '../bots';
-import { canVoteFake, buildFakeBallot, scoreFakeRound } from '../games/fakeIt';
+import { canVoteFake, buildFakeBallot, fakeRoundCount, pickLie, scoreFakeRound } from '../games/fakeIt';
 import { canHotVote, scoreHotRound, tallyHotVotes, votersFor } from '../games/hotSeat';
 import {
   assignOddRoles,
@@ -40,6 +40,9 @@ const DEFAULT_TWISTS: OddTwists = {
   chaos: false,
 };
 
+const FAKE_WRITE_MS = 50_000;
+const FAKE_VOTE_MS = 35_000;
+
 function emptyNight(): NightStats {
   return { fools: {}, truths: {}, susVotes: {}, hotWins: {}, rounds: 0 };
 }
@@ -63,6 +66,8 @@ export class RoomEngine {
   private assignment: OddAssignment | null = null;
   private fakePrompt: FakePrompt | null = null;
   private fakeSubs: Record<string, string> = {};
+  private fakeRound = 0;
+  private fakeMaxRounds = 0;
   private oddReady = new Set<string>();
   premium: PremiumRuntime;
 
@@ -240,7 +245,8 @@ export class RoomEngine {
   }
 
   tickBots(): boolean {
-    let changed = this.premium.tick(Date.now(), this.room.players);
+    let changed = this.tickFake(Date.now());
+    changed = this.premium.tick(Date.now(), this.room.players) || changed;
     if (changed && this.premium.play) this.room.play = this.premium.play;
     const bots = this.room.players.filter((player) => player.isBot);
     for (const bot of bots) {
@@ -320,7 +326,12 @@ export class RoomEngine {
 
     const game = this.room.settings.game;
     if (game === 'odd') return this.startOdd(packs);
-    if (game === 'fake') return this.startFake(packs);
+    if (game === 'fake') {
+      this.room.usedPromptKeys = this.room.usedPromptKeys.filter((key) => !key.startsWith('fake:'));
+      this.fakeRound = 1;
+      this.fakeMaxRounds = fakeRoundCount(this.room.players.length);
+      return this.startFake(packs);
+    }
     if (game === 'hot') return this.startHot(packs);
     if (isPremiumGame(game)) {
       const error = this.premium.start(game, this.room.players, {
@@ -432,14 +443,43 @@ export class RoomEngine {
     const prompt = pickOne(unused.length ? unused : prompts, this.rng);
     this.room.usedPromptKeys.push(`fake:${prompt.prompt}`);
     this.fakePrompt = prompt;
+    this.fakeSubs = {};
+    const featured = this.room.players[(Math.max(1, this.fakeRound) - 1) % this.room.players.length];
     this.room.fake = {
       prompt,
       submittedIds: [],
       votes: {},
       votedIds: [],
+      featuredId: featured?.id,
+      round: this.fakeRound,
+      maxRounds: this.fakeMaxRounds || fakeRoundCount(this.room.players.length),
+      timerEndsAt: Date.now() + FAKE_WRITE_MS,
     };
     this.room.phase = 'fake-write';
     return null;
+  }
+
+  private tickFake(now: number): boolean {
+    if (!this.room.fake?.timerEndsAt || now < this.room.fake.timerEndsAt) return false;
+    if (this.room.phase === 'fake-write' && this.fakePrompt) {
+      for (const player of this.room.players) {
+        if (this.fakeSubs[player.id]) continue;
+        const lie = pickLie(this.fakePrompt, Object.values(this.fakeSubs), this.rng);
+        const error = this.submitFake(player.id, lie);
+        if (error) this.submitFake(player.id, `${lie} ${player.name.split(' ')[0]}`);
+      }
+      if (this.room.phase === 'fake-write' && this.room.fake) {
+        this.room.fake.answers = buildFakeBallot(this.fakePrompt, this.fakeSubs, this.rng);
+        this.room.phase = 'fake-vote';
+        this.room.fake.timerEndsAt = Date.now() + FAKE_VOTE_MS;
+      }
+      return true;
+    }
+    if (this.room.phase === 'fake-vote') {
+      this.finishFake();
+      return true;
+    }
+    return false;
   }
 
   private submitFake(actorId: string, text: string): string | null {
@@ -458,6 +498,7 @@ export class RoomEngine {
     if (this.room.fake.submittedIds.length >= this.room.players.length) {
       this.room.fake.answers = buildFakeBallot(this.fakePrompt, this.fakeSubs, this.rng);
       this.room.phase = 'fake-vote';
+      this.room.fake.timerEndsAt = Date.now() + FAKE_VOTE_MS;
     }
     return null;
   }
@@ -466,6 +507,7 @@ export class RoomEngine {
     if (this.room.phase !== 'fake-vote' || !this.room.fake?.answers) return 'Not voting yet';
     const answer = this.room.fake.answers.find((item) => item.id === answerId);
     if (!answer) return 'Unknown answer';
+    if (this.room.fake.votes[actorId]) return 'Vote already locked';
     if (!canVoteFake(actorId, answer)) return 'You cannot vote for yourself';
     this.room.fake.votes[actorId] = answerId;
     this.room.fake.votedIds = Object.keys(this.room.fake.votes);
@@ -489,6 +531,7 @@ export class RoomEngine {
     for (const [id, amount] of Object.entries(result.deltas)) {
       this.room.scores[id] = (this.room.scores[id] ?? 0) + amount;
     }
+    this.room.fake.timerEndsAt = undefined;
     this.room.phase = 'fake-reveal';
   }
 
@@ -574,6 +617,17 @@ export class RoomEngine {
       }
       this.room.phase = 'score';
       this.room.play = play;
+      return;
+    }
+    if (phase === 'fake-score' && this.fakeRound < this.fakeMaxRounds) {
+      this.fakeRound += 1;
+      this.room.round += 1;
+      this.room.night.rounds += 1;
+      this.fakePrompt = null;
+      this.fakeSubs = {};
+      this.room.fake = undefined;
+      const packs = packsByIds(this.room.settings.packIds, this.customPacks);
+      this.startFake(packs);
       return;
     }
     if (phase === 'odd-score' || phase === 'fake-score' || phase === 'hot-score' || phase === 'score' || phase === 'awards') {

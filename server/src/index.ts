@@ -26,7 +26,9 @@ export default {
 export class RoomDurableObject {
   private sockets = new Set<WebSocket>();
 
-  constructor(private ctx: DurableObjectState) {}
+  constructor(private ctx: DurableObjectState) {
+    this.ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong'));
+  }
 
   async fetch(request: Request): Promise<Response> {
     if (request.headers.get('Upgrade') !== 'websocket') {
@@ -37,12 +39,21 @@ export class RoomDurableObject {
     const client = pair[0];
     const server = pair[1];
     this.ctx.acceptWebSocket(server);
+    this.ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong'));
     this.sockets.add(server);
     return new Response(null, { status: 101, webSocket: client });
   }
 
   async webSocketMessage(ws: WebSocket, message: string | ArrayBuffer): Promise<void> {
     const payload = typeof message === 'string' ? message : new TextDecoder().decode(message);
+    if (payload === 'ping') {
+      try {
+        ws.send('pong');
+      } catch {
+        /* socket already gone */
+      }
+      return;
+    }
     for (const socket of this.ctx.getWebSockets()) {
       if (socket !== ws) {
         try {

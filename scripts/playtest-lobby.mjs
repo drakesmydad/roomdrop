@@ -153,7 +153,9 @@ for (const viewport of VIEWPORTS) {
   await guest.getByTestId('clue-submit').click();
   await host.getByTestId('odd-real-question').waitFor({ timeout: 15000 });
   await host.getByTestId('vote-player').first().click();
+  await host.getByTestId('vote-submit').click();
   await guest.getByTestId('vote-player').first().click();
+  await guest.getByTestId('vote-submit').click();
   await host.getByTestId('odd-reveal').waitFor({ timeout: 15000 });
   await shot(host, `odd-reveal-${viewport.name}`);
   if (await host.getByTestId('odd-guess').count()) throw new Error('Bonus guess screen is still present');

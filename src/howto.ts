@@ -8,9 +8,9 @@ const STEPS: Record<GameId, [string, string, string]> = {
     'The real question appears. Read every answer, then vote out the faker.',
   ],
   fake: [
-    'Read the weird prompt and type a fake answer that sounds real.',
-    'Pick which answer you think is the real one (or funniest).',
-    'Earn points every time a friend falls for your lie!',
+    'Read the question on your screen and type a fake answer that sounds real.',
+    'Tap the answer you think is real, then submit. You cannot pick your own lie. Everyone votes every round.',
+    'There is one round per player, each with a new question. Lies earn points when friends fall for them.',
   ],
   hot: [
     'Secretly vote on which friend fits the prompt best.',

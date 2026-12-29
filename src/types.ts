@@ -292,6 +292,10 @@ export interface FakePublic {
   answers?: FakeAnswer[];
   votes: Record<string, string>;
   votedIds: string[];
+  featuredId?: string;
+  round?: number;
+  maxRounds?: number;
+  timerEndsAt?: number;
   scoreDeltas?: Record<string, number>;
   fools?: Array<{ voterId: string; authorId: string }>;
   truthSpotters?: string[];

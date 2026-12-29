@@ -71,6 +71,10 @@ export function scoreFakeRound(
   return { deltas, fools, truthSpotters };
 }
 
+export function fakeRoundCount(playerCount: number): number {
+  return Math.max(1, playerCount);
+}
+
 export function pickLie(prompt: FakePrompt, used: string[], rng: Rng): string {
   const pool = (prompt.lies ?? []).filter((lie) => !used.some((item) => answersClash(item, lie)));
   if (pool.length === 0) {

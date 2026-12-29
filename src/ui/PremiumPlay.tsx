@@ -4,6 +4,7 @@ import { BLITZ_ALLITERATION_POINTS, RANK_POSITION_POINTS, SKETCH_LOGICAL_HEIGHT,
 import { session } from '../session';
 import type { PlayPayload, PrivateView, PublicRoom, Stroke } from '../types';
 import { DIAL_TARGET_COLOR, DialFace, dialPlayerColor } from './DialFace';
+import { VotePick, waitingNames } from './VotePick';
 
 export function PremiumPlay({
   room,
@@ -210,13 +211,19 @@ export function PremiumPlay({
               </button>
             </>
           ) : null}
-          {play.phase === 'guess-bet'
-            ? room.players.map((player) => (
-                <button key={player.id} className="vote-btn" data-testid="vote-player" onClick={() => act({ kind: 'vote', targetId: player.id })}>
-                  {player.name}: {play.guess!.guesses[player.id]}
-                </button>
-              ))
-            : null}
+          {play.phase === 'guess-bet' ? (
+            <VotePick
+              locked={submitted}
+              waitingOn={waitingNames(room.players, play.submittedIds, youId)}
+              submitLabel="Submit bet"
+              onSubmit={(targetId) => act({ kind: 'vote', targetId })}
+              options={room.players.map((player) => ({
+                id: player.id,
+                label: `${player.name}: ${play.guess!.guesses[player.id]}`,
+                testId: 'vote-player',
+              }))}
+            />
+          ) : null}
           {play.phase === 'guess-reveal' ? (
             <div className="stack" data-testid="premium-reveal">
               <div className="rank-card real" data-testid="guess-answer">
@@ -263,17 +270,28 @@ export function PremiumPlay({
           {play.phase === 'truths-vote' || play.phase === 'truths-reveal' ? (
             <>
               <p>{nameOf(play.truths.ownerId)} says:</p>
-              {(play.truths.cards ?? []).map((card, index) => (
-                <button
-                  key={card}
-                  className="vote-btn"
-                  data-testid="truth-card"
-                  disabled={play.phase !== 'truths-vote' || play.truths!.ownerId === youId}
-                  onClick={() => act({ kind: 'truthVote', index })}
-                >
-                  {card} {play.phase === 'truths-reveal' && play.truths!.lieIndex === index ? '· LIE' : ''}
-                </button>
-              ))}
+              {play.phase === 'truths-vote' && play.truths.ownerId !== youId ? (
+                <VotePick
+                  locked={play.truths.votes[youId] !== undefined}
+                  waitingOn={waitingNames(
+                    room.players.filter((player) => player.id !== play.truths!.ownerId),
+                    Object.keys(play.truths.votes),
+                    youId,
+                  )}
+                  onSubmit={(id) => act({ kind: 'truthVote', index: Number(id) })}
+                  options={(play.truths.cards ?? []).map((card, index) => ({
+                    id: String(index),
+                    label: card,
+                    testId: 'truth-card',
+                  }))}
+                />
+              ) : (
+                (play.truths.cards ?? []).map((card, index) => (
+                  <div key={card} className="vote-btn" data-testid="truth-card">
+                    {card} {play.phase === 'truths-reveal' && play.truths!.lieIndex === index ? '· LIE' : ''}
+                  </div>
+                ))
+              )}
             </>
           ) : null}
         </>
@@ -442,7 +460,24 @@ export function PremiumPlay({
               ) : null}
             </>
           ) : null}
-          {play.phase === 'night-vote' ? <VoteList room={room} youId={youId} voted={Boolean(play.night.votes[youId])} allow={play.night.alive} onVote={(id) => act({ kind: 'vote', targetId: id })} /> : null}
+          {play.phase === 'night-vote' ? (
+            <VotePick
+              locked={Boolean(play.night.votes[youId])}
+              waitingOn={waitingNames(
+                room.players.filter((player) => play.night!.alive.includes(player.id)),
+                Object.keys(play.night.votes),
+                youId,
+              )}
+              onSubmit={(targetId) => act({ kind: 'vote', targetId })}
+              options={room.players
+                .filter((player) => player.id !== youId && play.night!.alive.includes(player.id))
+                .map((player) => ({
+                  id: player.id,
+                  label: `${player.avatar} ${player.name}`,
+                  testId: 'vote-player',
+                }))}
+            />
+          ) : null}
           {play.phase === 'night-reveal-end' ? (
             <div data-testid="premium-reveal">
               <p>{play.night.announcement}</p>
@@ -926,13 +961,18 @@ function SketchChain({
           )}
         </div>
       ) : null}
-      {play.phase === 'sketch-vote'
-        ? room.players.map((player, index) => (
-            <button key={player.id} className="vote-btn" data-testid="vote-player" onClick={() => act({ kind: 'vote', targetId: player.id })}>
-              Chain {index + 1} · started by {player.name}
-            </button>
-          ))
-        : null}
+      {play.phase === 'sketch-vote' ? (
+        <VotePick
+          locked={Boolean(play.sketch?.votes[you?.playerId ?? ''])}
+          waitingOn={waitingNames(room.players, Object.keys(play.sketch?.votes ?? {}), you?.playerId ?? '')}
+          onSubmit={(targetId) => act({ kind: 'vote', targetId })}
+          options={room.players.map((player, index) => ({
+            id: player.id,
+            label: `Chain ${index + 1} · started by ${player.name}`,
+            testId: 'vote-player',
+          }))}
+        />
+      ) : null}
     </>
   );
 }
@@ -1012,32 +1052,6 @@ function HoldCard({
         <p>Hold to reveal</p>
       )}
     </div>
-  );
-}
-
-function VoteList({
-  room,
-  youId,
-  voted,
-  allow,
-  onVote,
-}: {
-  room: PublicRoom;
-  youId: string;
-  voted: boolean;
-  allow?: string[];
-  onVote: (id: string) => void;
-}) {
-  return (
-    <>
-      {room.players
-        .filter((player) => player.id !== youId && (!allow || allow.includes(player.id)))
-        .map((player) => (
-          <button key={player.id} className="vote-btn" data-testid="vote-player" disabled={voted} onClick={() => onVote(player.id)}>
-            {player.avatar} {player.name}
-          </button>
-        ))}
-    </>
   );
 }
 

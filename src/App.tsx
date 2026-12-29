@@ -6,6 +6,8 @@ import { GAME_CATALOG, GAME_VIBES, gameInfo } from './games/catalog';
 import { pickLie } from './games/fakeIt';
 import { HOW_TO, loadSeenHowTo, markHowToSeen } from './howto';
 import { PremiumPlay } from './ui/PremiumPlay';
+import { Timer } from './ui/Timer';
+import { VotePick, waitingNames } from './ui/VotePick';
 import { bootstrapDiscord } from './net/discord';
 import { joinUrl } from './net/transport';
 import { AVATARS, allPacks, decodePack, emptyCustomPack, encodePack, sharePackUrl } from './packs';
@@ -601,11 +603,16 @@ function PlayScreen(props: {
 
       {room.phase === 'fake-write' && room.fake && (
         <section className="card stack">
-          <div className="kicker">{room.fake.prompt.kind === 'trivia' ? 'Weird but true' : 'Finish the sentence'}</div>
-          <h2>{room.fake.prompt.prompt}</h2>
+          <FakeQuestion room={room} />
+          {room.fake.timerEndsAt ? <Timer endsAt={room.fake.timerEndsAt} /> : null}
           <div className="banner">Write a fake answer that could fool your friends.</div>
           {room.fake.submittedIds.includes(youId) ? (
-            <p className="muted">Answer locked. Waiting for everyone else…</p>
+            <p className="muted">
+              Answer locked.{' '}
+              {waitingNames(room.players, room.fake.submittedIds, youId).length
+                ? `Waiting on: ${waitingNames(room.players, room.fake.submittedIds, youId).join(', ')}`
+                : 'Waiting for everyone else…'}
+            </p>
           ) : (
             <>
               <textarea className="field" data-testid="fake-input" value={props.draft} onChange={(event) => props.setDraft(event.target.value)} placeholder="Your fake answer" />
@@ -626,29 +633,32 @@ function PlayScreen(props: {
 
       {room.phase === 'fake-vote' && room.fake?.answers && (
         <section className="card stack">
+          <FakeQuestion room={room} />
+          {room.fake.timerEndsAt ? <Timer endsAt={room.fake.timerEndsAt} /> : null}
           <h2>{room.fake.prompt.kind === 'trivia' ? 'Which answer is the real one?' : 'Which answer is the funniest?'}</h2>
           <div className="banner">
             {room.fake.prompt.kind === 'trivia'
-              ? 'Pick the true answer. You cannot vote for your own lie.'
-              : 'Pick the funniest lie. You cannot vote for yourself.'}
+              ? 'Tap the true answer, then submit. You cannot vote for your own lie.'
+              : 'Tap the funniest lie, then submit. You cannot vote for yourself.'}
           </div>
-          {room.fake.answers.map((answer) => (
-            <button
-              key={answer.id}
-              className="vote-btn"
-              data-testid="fake-answer"
-              disabled={answer.authorId === youId || Boolean(room.fake?.votes[youId])}
-              onClick={() => session.act({ type: 'submitFakeVote', answerId: answer.id })}
-            >
-              {answer.text}
-            </button>
-          ))}
+          <VotePick
+            locked={Boolean(room.fake.votes[youId])}
+            waitingOn={waitingNames(room.players, room.fake.votedIds, youId)}
+            onSubmit={(answerId) => session.act({ type: 'submitFakeVote', answerId })}
+            options={room.fake.answers.map((answer) => ({
+              id: answer.id,
+              label: answer.text,
+              disabled: answer.authorId === youId,
+              note: answer.authorId === youId ? '(your answer)' : undefined,
+              testId: 'fake-answer',
+            }))}
+          />
         </section>
       )}
 
       {(room.phase === 'fake-reveal' || room.phase === 'fake-score') && room.fake && (
         <section className="card stack" data-testid="fake-reveal">
-          <h2>{room.fake.prompt.prompt}</h2>
+          <FakeQuestion room={room} />
           <div className="banner">See who fooled whom. Lies earn points when friends fall for them.</div>
           {room.fake.answers?.map((answer) => {
             const author = room.players.find((player) => player.id === answer.authorId);
@@ -677,7 +687,17 @@ function PlayScreen(props: {
               See scores
             </button>
           ) : null}
-          {room.phase === 'fake-score' ? <ScorePhase room={room} deltas={room.fake.scoreDeltas} isHost={isHost} /> : null}
+          {room.phase === 'fake-score' ? (
+            <ScorePhase
+              room={room}
+              deltas={room.fake.scoreDeltas}
+              isHost={isHost}
+              extra={`Round ${room.fake.round ?? room.round} of ${room.fake.maxRounds ?? room.players.length}`}
+              continueLabel={
+                room.fake.maxRounds && (room.fake.round ?? 1) < room.fake.maxRounds ? 'Next round' : 'Back to lobby'
+              }
+            />
+          ) : null}
         </section>
       )}
 
@@ -1067,16 +1087,43 @@ function VotePlayers({
       ) : null}
       {answers ? <AnswerList room={room} answers={answers} /> : null}
       {card && setHold ? <HoldQuestion card={card} hold={Boolean(hold)} setHold={setHold} /> : null}
-      {room.players
-        .filter((player) => allowSelf || player.id !== youId)
-        .map((player) => (
-          <button key={player.id} className="vote-btn" data-testid="vote-player" disabled={voted} onClick={() => onVote(player.id)}>
-            <span>{player.avatar}</span>
-            <strong>{player.name}</strong>
-          </button>
-        ))}
-      {voted ? <p className="muted">Vote locked. Waiting for everyone else…</p> : null}
+      <VotePick
+        locked={voted}
+        waitingOn={waitingNames(
+          room.players,
+          room.odd?.votedIds ?? room.hot?.votedIds ?? [],
+          youId,
+        )}
+        onSubmit={onVote}
+        options={room.players
+          .filter((player) => allowSelf || player.id !== youId)
+          .map((player) => ({
+            id: player.id,
+            label: (
+              <>
+                <span>{player.avatar}</span> <strong>{player.name}</strong>
+              </>
+            ),
+            testId: 'vote-player',
+          }))}
+      />
     </section>
+  );
+}
+
+function FakeQuestion({ room }: { room: PublicRoom }) {
+  const fake = room.fake;
+  if (!fake) return null;
+  const featured = room.players.find((player) => player.id === fake.featuredId);
+  return (
+    <div className="rank-card real" data-testid="fake-question">
+      <div className="kicker">
+        {fake.prompt.kind === 'trivia' ? 'Weird but true' : 'Finish the sentence'}
+        {fake.round && fake.maxRounds ? ` · Round ${fake.round} of ${fake.maxRounds}` : ''}
+        {featured ? ` · ${featured.name}'s question` : ''}
+      </div>
+      <h2>{fake.prompt.prompt}</h2>
+    </div>
   );
 }
 
@@ -1085,11 +1132,13 @@ function ScorePhase({
   deltas,
   isHost,
   extra,
+  continueLabel,
 }: {
   room: PublicRoom;
   deltas?: Record<string, number>;
   isHost: boolean;
   extra?: string;
+  continueLabel?: string;
 }) {
   return (
     <section className="card stack" data-testid="scoreboard">
@@ -1111,7 +1160,7 @@ function ScorePhase({
       {isHost ? (
         <div className="stack">
           <button className="btn" data-testid="continue" onClick={() => session.act({ type: 'continue' })}>
-            Back to lobby
+            {continueLabel ?? 'Back to lobby'}
           </button>
           <button className="btn ghost" data-testid="end-night" onClick={() => session.act({ type: 'endNight' })}>
             End night and show awards

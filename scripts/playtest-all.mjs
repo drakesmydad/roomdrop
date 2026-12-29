@@ -42,7 +42,7 @@ async function clickIf(page, testId) {
 async function playUntilLobby(page, shotName) {
   let captured = false;
   let leftLobby = false;
-  for (let i = 0; i < 120; i += 1) {
+  for (let i = 0; i < 220; i += 1) {
     if (i % 10 === 0) console.log('loop', i, (await page.locator('body').innerText()).split('\n').slice(3,7).join(' / '));
     if (await page.getByTestId('how-to-card').count()) {
       await page.getByTestId('howto-gotit').click();
@@ -79,10 +79,12 @@ async function playUntilLobby(page, shotName) {
           break;
         }
       }
+      await clickIf(page, 'vote-submit');
     }
     if (await page.getByTestId('vote-player').count()) {
       const votes = page.getByTestId('vote-player');
       if (await votes.first().isEnabled()) await votes.first().click({ timeout: 800 }).catch(() => {});
+      await clickIf(page, 'vote-submit');
     }
     await clickIf(page, 'skip-timer');
     await clickIf(page, 'spy-ask-player');
@@ -121,6 +123,7 @@ async function playUntilLobby(page, shotName) {
     if (await page.getByTestId('truth-card').count()) {
       const cards = page.getByTestId('truth-card');
       if (await cards.first().isEnabled()) await cards.first().click();
+      await clickIf(page, 'vote-submit');
     }
     if (await page.getByTestId('blitz-input').count()) {
       const inputs = page.getByTestId('blitz-input');

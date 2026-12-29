@@ -25,6 +25,11 @@ export class GameSession {
   private socket: WebSocketTransport | null = null;
   private listeners = new Set<SessionListener>();
   private botTimer: number | null = null;
+  private heartbeatTimer: number | null = null;
+  private lastPongAt = 0;
+  private sawPong = false;
+  private guestStateAt = 0;
+  private visBound = false;
   customPacks: Pack[] = [];
 
   subscribe(listener: SessionListener): () => void {
@@ -72,6 +77,7 @@ export class GameSession {
     try {
       await this.openSocket(code);
       this.hostOnline = true;
+      this.bindVisibility();
     } catch (err) {
       this.hostOnline = false;
       this.error = demo ? null : err instanceof Error ? err.message : 'Friends cannot join until the room server is reachable.';
@@ -95,6 +101,7 @@ export class GameSession {
     this.emit();
     try {
       await this.openSocket(this.joinCode);
+      this.bindVisibility();
       this.sendHello();
       saveSession({ room: this.joinCode, playerId: this.playerId, name, avatar, isHost: false });
       await this.waitForWelcome(12000);
@@ -138,6 +145,7 @@ export class GameSession {
     this.hostOnline = false;
     this.connecting = false;
     this.reconnecting = false;
+    this.stopHeartbeat();
     if (this.welcomeTimer) window.clearTimeout(this.welcomeTimer);
     saveSession(null);
     this.emit();
@@ -147,9 +155,47 @@ export class GameSession {
     this.socket?.close();
     const socket = new WebSocketTransport(roomServerUrl(), code);
     this.socket = socket;
+    this.sawPong = false;
+    this.lastPongAt = Date.now();
     socket.onMessage((message) => this.onWire(message));
+    socket.onPong(() => {
+      this.sawPong = true;
+      this.lastPongAt = Date.now();
+    });
     socket.onClose(() => this.handleDrop());
     await socket.connect();
+    this.startHeartbeat();
+  }
+
+  private bindVisibility(): void {
+    if (this.visBound) return;
+    this.visBound = true;
+    const wake = () => {
+      if (document.visibilityState !== 'visible' || !this.joinCode) return;
+      if (!this.socket?.open) this.handleDrop();
+      else this.socket.ping();
+    };
+    document.addEventListener('visibilitychange', wake);
+    window.addEventListener('pageshow', wake);
+    window.addEventListener('online', wake);
+  }
+
+  private startHeartbeat(): void {
+    this.stopHeartbeat();
+    this.heartbeatTimer = window.setInterval(() => {
+      if (!this.joinCode) return;
+      if (!this.socket?.open) {
+        this.handleDrop();
+        return;
+      }
+      this.socket.ping();
+      if (this.sawPong && Date.now() - this.lastPongAt > 45000) this.handleDrop();
+    }, 20000);
+  }
+
+  private stopHeartbeat(): void {
+    if (this.heartbeatTimer) window.clearInterval(this.heartbeatTimer);
+    this.heartbeatTimer = null;
   }
 
   private send(partial: { to?: string; body: ClientMessage | HostMessage }): void {
@@ -163,17 +209,19 @@ export class GameSession {
     });
   }
 
-  private waitForWelcome(ms: number): Promise<void> {
-    if (this.room) return Promise.resolve();
+  private waitForWelcome(ms: number, fresh = false): Promise<void> {
+    if (!fresh && this.room) return Promise.resolve();
+    const since = this.guestStateAt;
     return new Promise((resolve) => {
       const started = Date.now();
       const tick = () => {
-        if (this.room || Date.now() - started >= ms) {
+        const ready = fresh ? this.guestStateAt > since : Boolean(this.room);
+        if (ready || Date.now() - started >= ms) {
           resolve();
           return;
         }
         this.sendHello();
-        this.welcomeTimer = window.setTimeout(tick, 700);
+        this.welcomeTimer = window.setTimeout(tick, 400);
       };
       tick();
     });
@@ -190,25 +238,34 @@ export class GameSession {
         this.reconnecting = false;
         this.emit();
       });
-    }, 900);
+    }, 250);
   }
 
   private async reconnect(): Promise<void> {
-    try {
-      await this.openSocket(this.joinCode);
-      if (this.isHost) {
-        this.hostOnline = true;
+    let delay = 300;
+    for (let attempt = 0; attempt < 8; attempt += 1) {
+      if (!this.joinCode) return;
+      try {
+        await this.openSocket(this.joinCode);
+        if (this.isHost) {
+          this.hostOnline = true;
+          this.error = null;
+          this.syncHost();
+          return;
+        }
+        const before = this.guestStateAt;
+        this.sendHello();
+        await this.waitForWelcome(8000, true);
+        if (!this.room || this.guestStateAt <= before) throw new Error('Host did not come back. Retry joining.');
         this.error = null;
-        this.syncHost();
         return;
+      } catch {
+        await new Promise((resolve) => window.setTimeout(resolve, delay));
+        delay = Math.min(delay * 2, 4000);
       }
-      this.sendHello();
-      await this.waitForWelcome(12000);
-      if (!this.room) throw new Error('Host did not come back. Retry joining.');
-      this.error = null;
-    } catch (err) {
-      this.error = err instanceof Error ? err.message : 'Could not reconnect';
     }
+    this.error = 'Could not reconnect. Keep this screen open and try again.';
+    if (this.joinCode) window.setTimeout(() => this.handleDrop(), 1500);
   }
 
   private startBotLoop(): void {
@@ -280,6 +337,8 @@ export class GameSession {
     if (message.room) this.room = message.room;
     if (message.you) this.you = message.you;
     if (message.playerId) this.playerId = message.playerId;
+    if (message.type === 'welcome' || message.type === 'state') this.guestStateAt = Date.now();
+    this.error = this.error === 'Connection dropped. Reconnecting…' ? null : this.error;
     this.emit();
   }
 

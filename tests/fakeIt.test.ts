@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildFakeBallot, canVoteFake, scoreFakeRound } from '../src/games/fakeIt';
+import { buildFakeBallot, canVoteFake, fakeRoundCount, scoreFakeRound } from '../src/games/fakeIt';
 import { mulberry32 } from '../src/rng';
 
 const prompt = {
@@ -23,6 +23,11 @@ describe('Fake It', () => {
     const other = ballot.find((answer) => answer.authorId === 'b')!;
     expect(canVoteFake('a', own)).toBe(false);
     expect(canVoteFake('a', other)).toBe(true);
+  });
+
+  it('defaults to one round per player', () => {
+    expect(fakeRoundCount(5)).toBe(5);
+    expect(fakeRoundCount(3)).toBe(3);
   });
 
   it('scores fools at +100 and truth spots at +150', () => {

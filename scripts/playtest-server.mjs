@@ -58,8 +58,11 @@ for (const page of [host, guestCode, guestLink]) {
 }
 
 await host.getByTestId('vote-player').first().click();
+await host.getByTestId('vote-submit').click();
 await guestCode.getByTestId('vote-player').first().click();
+await guestCode.getByTestId('vote-submit').click();
 await guestLink.getByTestId('vote-player').first().click();
+await guestLink.getByTestId('vote-submit').click();
 await host.getByTestId('hot-reveal').waitFor({ timeout: 15000 });
 
 const wrong = await open('wrong');

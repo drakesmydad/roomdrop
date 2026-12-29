@@ -56,6 +56,7 @@ async function playOdd(page) {
 
   await waitFor(page, '[data-testid="vote-player"]');
   await page.getByTestId('vote-player').first().click();
+  await page.getByTestId('vote-submit').click();
 
   for (let i = 0; i < 20; i += 1) {
     if (await page.getByTestId('odd-reveal').count()) break;
@@ -82,34 +83,39 @@ async function playFake(page) {
   await page.getByTestId('game-fake').click();
   await page.getByTestId('start-round').click();
   await dismissHowTo(page);
-  await waitFor(page, '[data-testid="fake-input"]');
-  await page.getByTestId('give-lie').click();
-  await page.getByTestId('fake-input').fill('the marching band starts grilling');
-  await page.getByTestId('fake-submit').click();
+  for (let round = 0; round < 8; round += 1) {
+    await waitFor(page, '[data-testid="fake-question"]');
+    await waitFor(page, '[data-testid="fake-input"]');
+    await page.getByTestId('give-lie').click();
+    await page.getByTestId('fake-input').fill(`the marching band starts grilling ${round}`);
+    await page.getByTestId('fake-submit').click();
 
-  for (let i = 0; i < 25; i += 1) {
-    if (await page.getByTestId('fake-answer').count()) break;
-    await page.waitForTimeout(400);
-  }
-  await waitFor(page, '[data-testid="fake-answer"]');
-  const answers = page.getByTestId('fake-answer');
-  const count = await answers.count();
-  for (let i = 0; i < count; i += 1) {
-    if (await answers.nth(i).isEnabled()) {
-      await answers.nth(i).click();
-      break;
+    for (let i = 0; i < 25; i += 1) {
+      if (await page.getByTestId('fake-answer').count()) break;
+      await page.waitForTimeout(400);
     }
-  }
+    await waitFor(page, '[data-testid="fake-answer"]');
+    const answers = page.getByTestId('fake-answer');
+    const count = await answers.count();
+    for (let i = 0; i < count; i += 1) {
+      if (await answers.nth(i).isEnabled()) {
+        await answers.nth(i).click();
+        break;
+      }
+    }
+    await page.getByTestId('vote-submit').click();
 
-  for (let i = 0; i < 25; i += 1) {
-    if (await page.getByTestId('fake-reveal').count()) break;
-    await page.waitForTimeout(400);
+    for (let i = 0; i < 25; i += 1) {
+      if (await page.getByTestId('fake-reveal').count()) break;
+      await page.waitForTimeout(400);
+    }
+    await waitFor(page, '[data-testid="fake-reveal"]');
+    if (round === 0) await shot(page, '05-fake-it-reveal-clean');
+    await page.getByTestId('continue').click();
+    await waitFor(page, '[data-testid="scoreboard"]');
+    await page.getByTestId('continue').click();
+    if (await page.getByTestId('start-round').count()) break;
   }
-  await waitFor(page, '[data-testid="fake-reveal"]');
-  await shot(page, '05-fake-it-reveal-clean');
-  await page.getByTestId('continue').click();
-  await waitFor(page, '[data-testid="scoreboard"]');
-  await page.getByTestId('continue').click();
   await waitFor(page, '[data-testid="start-round"]');
 }
 
@@ -120,6 +126,7 @@ async function playHot(page) {
   await dismissHowTo(page);
   await waitFor(page, '[data-testid="vote-player"]');
   await page.getByTestId('vote-player').first().click();
+  await page.getByTestId('vote-submit').click();
   for (let i = 0; i < 25; i += 1) {
     if (await page.getByTestId('hot-reveal').count()) break;
     await page.waitForTimeout(400);
