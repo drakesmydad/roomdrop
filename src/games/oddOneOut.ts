@@ -1,21 +1,7 @@
-import { fuzzyMatch } from './normalize';
 import type { OddAssignment, OddRoleCard, OddScoreInput, OddTwists, QuestionPair, VoteTally } from '../types';
 import { pickOne, shuffle, type Rng } from '../rng';
 
 export const CHAOS_CHANCE = 0.1;
-
-export function normalizeGuess(value: string): string {
-  return value
-    .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
-}
-
-export function guessesMatch(guess: string, secret: string): boolean {
-  return fuzzyMatch(guess, secret);
-}
 
 export function assignOddRoles(
   playerIds: string[],
@@ -92,7 +78,7 @@ export function scoreOddRound(input: OddScoreInput): Record<string, number> {
   const deltas: Record<string, number> = {};
   for (const id of input.playerIds) deltas[id] = 0;
 
-  const { assignment, eliminatedId, lastGuess } = input;
+  const { assignment, eliminatedId } = input;
   const crewIds = input.playerIds.filter((id) => !assignment.imposterIds.includes(id));
 
   if (assignment.noImposter) {
@@ -105,18 +91,9 @@ export function scoreOddRound(input: OddScoreInput): Record<string, number> {
   const caught = Boolean(eliminatedId && assignment.imposterIds.includes(eliminatedId));
   if (caught) {
     for (const id of crewIds) deltas[id] = 100;
-    if (lastGuess && guessesMatch(lastGuess, assignment.realQuestion)) {
-      for (const id of assignment.imposterIds) deltas[id] = 50;
-    }
     return deltas;
   }
 
   for (const id of assignment.imposterIds) deltas[id] = 200;
   return deltas;
-}
-
-export function didSteal(assignment: OddAssignment, eliminatedId: string | null, lastGuess: string | null): boolean {
-  if (assignment.noImposter) return false;
-  if (!eliminatedId || !assignment.imposterIds.includes(eliminatedId)) return false;
-  return Boolean(lastGuess && guessesMatch(lastGuess, assignment.realQuestion));
 }

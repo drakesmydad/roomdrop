@@ -486,6 +486,7 @@ function PlayScreen(props: {
           setQrOpen={props.setQrOpen}
           onChangeGame={props.onChangeGame}
           onSettings={props.onSettings}
+          onHowTo={props.onHowTo}
         />
       )}
 
@@ -594,30 +595,8 @@ function PlayScreen(props: {
         </section>
       )}
 
-      {room.phase === 'odd-guess' && (
-        <section className="card stack">
-          <h2>Bonus guess</h2>
-          <div className="banner">The caught faker can guess the real question for 50 bonus points.</div>
-          {room.odd?.revealedImposterIds?.includes(youId) ? (
-            <>
-              <input className="field" data-testid="odd-guess" value={props.draft} onChange={(event) => props.setDraft(event.target.value)} placeholder="Guess the real question" />
-              <button className="btn" onClick={() => session.act({ type: 'submitGuess', text: props.draft })}>
-                Guess the question
-              </button>
-            </>
-          ) : (
-            <p className="muted">The faker is guessing the real question…</p>
-          )}
-          {isHost ? (
-            <button className="btn ghost" onClick={() => session.act({ type: 'continue' })}>
-              Skip guess
-            </button>
-          ) : null}
-        </section>
-      )}
-
       {room.phase === 'odd-score' && room.odd && (
-        <ScorePhase room={room} deltas={room.odd.scoreDeltas} isHost={isHost} extra={room.odd.steal ? 'The faker named the real question and scored bonus points!' : 'Round over'} />
+        <ScorePhase room={room} deltas={room.odd.scoreDeltas} isHost={isHost} extra="Round over" />
       )}
 
       {room.phase === 'fake-write' && room.fake && (
@@ -809,28 +788,15 @@ function PlayScreen(props: {
 
       {room.phase === 'lobby' ? (
         <div className="dock">
-          <button className="linkish" data-testid="lobby-howto" onClick={props.onHowTo}>
-            How to Play
-          </button>
           {isHost ? (
-            <>
-              {room.players.length < gameInfo(room.settings.game).minPlayers ? (
-                <div className="banner" data-testid="need-players">
-                  Need {gameInfo(room.settings.game).minPlayers} players for {gameInfo(room.settings.game).name}.
-                  <button className="btn secondary" data-testid="add-bot-start" onClick={() => session.act({ type: 'addBot' })}>
-                    + Add Bot
-                  </button>
-                </div>
-              ) : null}
-              <button
-                className="btn xl"
-                data-testid="start-round"
-                disabled={room.players.length < gameInfo(room.settings.game).minPlayers}
-                onClick={props.onStart}
-              >
-                Start Game
-              </button>
-            </>
+            <button
+              className="btn xl"
+              data-testid="start-round"
+              disabled={room.players.length < gameInfo(room.settings.game).minPlayers}
+              onClick={props.onStart}
+            >
+              Start Game
+            </button>
           ) : (
             <div className="banner center">Waiting for the host to start the game…</div>
           )}
@@ -848,6 +814,7 @@ function Lobby({
   setQrOpen,
   onChangeGame,
   onSettings,
+  onHowTo,
 }: {
   room: PublicRoom;
   isHost: boolean;
@@ -856,6 +823,7 @@ function Lobby({
   setQrOpen: (value: boolean) => void;
   onChangeGame: () => void;
   onSettings: () => void;
+  onHowTo: () => void;
 }) {
   const link = joinUrl(room.code);
   const game = HOW_TO[room.settings.game];
@@ -919,12 +887,29 @@ function Lobby({
         <h2>{game.title}</h2>
         <p className="muted">{game.pitch}</p>
         {isHost ? (
-          <div className="grid-2">
+          <div className="lobby-actions">
             <button className="btn secondary" data-testid="change-game" onClick={onChangeGame}>
               Change Game
             </button>
             <button className="btn secondary" data-testid="settings-packs" onClick={onSettings}>
               Settings
+            </button>
+            <button className="btn secondary span-2" data-testid="lobby-howto" onClick={onHowTo}>
+              How to Play
+            </button>
+          </div>
+        ) : (
+          <button className="btn secondary" data-testid="lobby-howto" onClick={onHowTo}>
+            How to Play
+          </button>
+        )}
+        {isHost && room.players.length < gameInfo(room.settings.game).minPlayers ? (
+          <div className="banner stack" data-testid="need-players">
+            <span>
+              Need {gameInfo(room.settings.game).minPlayers} players for {gameInfo(room.settings.game).name}.
+            </span>
+            <button className="btn secondary" data-testid="add-bot-start" onClick={() => session.act({ type: 'addBot' })}>
+              + Add Bot
             </button>
           </div>
         ) : null}
@@ -1316,7 +1301,6 @@ function stepFor(room: PublicRoom): string | null {
     case 'odd-vote':
       return 'Step 3 of 4 · Vote';
     case 'odd-reveal-imposter':
-    case 'odd-guess':
     case 'odd-score':
       return 'Step 4 of 4 · Reveal';
     case 'fake-write':

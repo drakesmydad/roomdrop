@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { assignOddRoles, guessesMatch, scoreOddRound, tallyOddVotes } from '../src/games/oddOneOut';
+import { assignOddRoles, scoreOddRound, tallyOddVotes } from '../src/games/oddOneOut';
 import { STARTER_PACKS } from '../src/packs/data';
 import { mulberry32 } from '../src/rng';
 import type { OddTwists } from '../src/types';
@@ -53,27 +53,17 @@ describe('Odd One Out', () => {
     expect(tie.eliminatedId).toBeNull();
   });
 
-  it('gives a caught imposter bonus points for naming the real question', () => {
+  it('scores a caught imposter with no bonus guess', () => {
     const assignment = assignOddRoles(players, pair, twists, mulberry32(4));
     const imposter = assignment.imposterIds[0]!;
-    const bonus = scoreOddRound({
+    const caught = scoreOddRound({
       assignment,
       eliminatedId: imposter,
-      lastGuess: "what's your favorite food",
       playerIds: players,
     });
     const crew = players.find((id) => id !== imposter)!;
-    expect(bonus[crew]).toBe(100);
-    expect(bonus[imposter]).toBe(50);
-    expect(guessesMatch("What's your favorite food?", 'whats your favorite food')).toBe(true);
-
-    const miss = scoreOddRound({
-      assignment,
-      eliminatedId: imposter,
-      lastGuess: pair.imposterQuestion,
-      playerIds: players,
-    });
-    expect(miss[imposter]).toBe(0);
+    expect(caught[crew]).toBe(100);
+    expect(caught[imposter]).toBe(0);
   });
 
   it('ships at least 60 distinct question pairs', () => {

@@ -5,7 +5,6 @@ import {
   botFakeVote,
   botHotGuess,
   botHotVote,
-  botOddGuess,
   botOddVote,
   nextBotIdentity,
 } from '../bots';
@@ -13,7 +12,6 @@ import { canVoteFake, buildFakeBallot, scoreFakeRound } from '../games/fakeIt';
 import { canHotVote, scoreHotRound, tallyHotVotes, votersFor } from '../games/hotSeat';
 import {
   assignOddRoles,
-  didSteal,
   pickQuestionPair,
   scoreOddRound,
   tallyOddVotes,
@@ -152,8 +150,6 @@ export class RoomEngine {
         return null;
       case 'submitVote':
         return this.submitOddVote(actorId, action.targetId);
-      case 'submitGuess':
-        return this.submitOddGuess(actorId, action.text);
       case 'submitFake':
         return this.submitFake(actorId, action.text);
       case 'submitFakeVote':
@@ -257,10 +253,6 @@ export class RoomEngine {
     }
     if (phase === 'odd-vote' && !this.room.odd?.votes[bot.id]) {
       this.submitOddVote(bot.id, botOddVote(this.room, bot, this.assignment?.cards[bot.id], this.rng));
-      return true;
-    }
-    if (phase === 'odd-guess' && this.assignment?.imposterIds.includes(bot.id) && this.room.odd?.lastGuess == null) {
-      this.submitOddGuess(bot.id, botOddGuess(this.assignment.realQuestion, this.assignment.imposterQuestion, this.rng));
       return true;
     }
     if (phase === 'fake-write' && !this.fakeSubs[bot.id] && this.fakePrompt) {
@@ -400,26 +392,13 @@ export class RoomEngine {
     this.room.phase = 'odd-reveal-imposter';
   }
 
-  private submitOddGuess(actorId: string, text: string): string | null {
-    if (this.room.phase !== 'odd-guess' || !this.room.odd || !this.assignment) return 'No steal attempt now';
-    if (!this.assignment.imposterIds.includes(actorId)) return 'Only the Odd One Out can steal';
-    if (this.room.odd.tally?.eliminatedId !== actorId && !this.assignment.imposterIds.includes(this.room.odd.tally?.eliminatedId ?? '')) {
-      return 'No steal this round';
-    }
-    this.room.odd.lastGuess = sanitizeText(text, this.room.settings.familyFilter);
-    this.finishOddScore();
-    return null;
-  }
-
   private finishOddScore(): void {
     if (!this.room.odd || !this.assignment) return;
     const deltas = scoreOddRound({
       assignment: this.assignment,
       eliminatedId: this.room.odd.tally?.eliminatedId ?? null,
-      lastGuess: this.room.odd.lastGuess ?? null,
       playerIds: this.room.players.map((player) => player.id),
     });
-    this.room.odd.steal = didSteal(this.assignment, this.room.odd.tally?.eliminatedId ?? null, this.room.odd.lastGuess ?? null);
     this.room.odd.scoreDeltas = deltas;
     for (const [id, amount] of Object.entries(deltas)) {
       this.room.scores[id] = (this.room.scores[id] ?? 0) + amount;
@@ -549,18 +528,6 @@ export class RoomEngine {
   private continuePhase(): void {
     const phase = this.room.phase;
     if (phase === 'odd-reveal-imposter') {
-      const eliminated = this.room.odd?.tally?.eliminatedId ?? null;
-      const caught = Boolean(eliminated && this.assignment?.imposterIds.includes(eliminated));
-      if (caught) {
-        this.room.phase = 'odd-guess';
-        if (this.room.odd) this.room.odd.lastGuess = null;
-      } else {
-        this.finishOddScore();
-      }
-      return;
-    }
-    if (phase === 'odd-guess') {
-      if (this.room.odd && this.room.odd.lastGuess == null) this.room.odd.lastGuess = '';
       this.finishOddScore();
       return;
     }

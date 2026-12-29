@@ -66,10 +66,6 @@ async function playOdd(page) {
 
   for (let i = 0; i < 20; i += 1) {
     if (await page.getByTestId('scoreboard').count()) break;
-    if (await page.getByTestId('odd-guess').count()) {
-      await page.getByTestId('odd-guess').fill('Pizza');
-      await page.getByRole('button', { name: 'Guess the question' }).click();
-    }
     if (await page.getByRole('button', { name: 'Skip guess' }).count()) {
       await page.getByRole('button', { name: 'Skip guess' }).click();
     }

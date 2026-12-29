@@ -77,11 +77,6 @@ await page.getByTestId('vote-player').first().click();
 await page.getByTestId('odd-reveal').waitFor({ timeout: 15000 });
 await shot(page, 'odd-reveal');
 if (await page.getByTestId('continue').count()) await page.getByTestId('continue').click();
-if (await page.getByTestId('odd-guess').count()) {
-  await shot(page, 'odd-bonus-guess');
-  await page.getByTestId('odd-guess').fill('favorite food');
-  await page.getByRole('button', { name: 'Guess the question' }).click();
-}
 if (await page.getByTestId('continue').count()) await page.getByTestId('continue').click();
 await page.getByTestId('lobby-clean').waitFor({ timeout: 15000 });
 

@@ -5,7 +5,7 @@ const STEPS: Record<GameId, [string, string, string]> = {
   odd: [
     'Hold to see YOUR question. Most people share one question. The faker gets a twisted one.',
     'Type a short answer. Hold again anytime if you forget your question.',
-    'The real question appears. Read every answer, then vote. A caught faker can guess the real question for bonus points.',
+    'The real question appears. Read every answer, then vote out the faker.',
   ],
   fake: [
     'Read the weird prompt and type a fake answer that sounds real.',

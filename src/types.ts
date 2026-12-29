@@ -85,7 +85,6 @@ export interface VoteTally {
 export interface OddScoreInput {
   assignment: OddAssignment;
   eliminatedId: string | null;
-  lastGuess: string | null;
   playerIds: string[];
 }
 
@@ -117,7 +116,6 @@ export type Phase =
   | 'odd-clue'
   | 'odd-vote'
   | 'odd-reveal-imposter'
-  | 'odd-guess'
   | 'odd-score'
   | 'fake-write'
   | 'fake-vote'
@@ -267,8 +265,6 @@ export interface OddPublic {
   noImposter?: boolean;
   realQuestion?: string;
   imposterQuestion?: string;
-  lastGuess?: string | null;
-  steal?: boolean;
   scoreDeltas?: Record<string, number>;
 }
 
@@ -353,7 +349,6 @@ export type RoomAction =
   | { type: 'submitClue'; text: string }
   | { type: 'nextClue' }
   | { type: 'submitVote'; targetId: string }
-  | { type: 'submitGuess'; text: string }
   | { type: 'submitFake'; text: string }
   | { type: 'submitFakeVote'; answerId: string }
   | { type: 'submitHotVote'; targetId: string }

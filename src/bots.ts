@@ -97,7 +97,3 @@ export function botHotGuess(room: PublicRoom, winnerId: string, rng: Rng): strin
   return pickOne(others, rng).id;
 }
 
-export function botOddGuess(realQuestion: string, imposterQuestion: string, rng: Rng): string {
-  if (rng() > 0.35) return realQuestion;
-  return imposterQuestion;
-}

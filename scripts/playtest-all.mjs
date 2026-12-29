@@ -84,10 +84,6 @@ async function playUntilLobby(page, shotName) {
       const votes = page.getByTestId('vote-player');
       if (await votes.first().isEnabled()) await votes.first().click({ timeout: 800 }).catch(() => {});
     }
-    if (await page.getByTestId('odd-guess').count()) {
-      await page.getByTestId('odd-guess').fill('Pizza');
-      await page.getByRole('button', { name: 'Guess the question' }).click({ timeout: 800 }).catch(() => {});
-    }
     await clickIf(page, 'skip-timer');
     if (await page.getByTestId('spy-ask').count()) {
       await page.getByTestId('spy-ask').fill('Is it indoors?');
