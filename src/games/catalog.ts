@@ -27,7 +27,7 @@ export const GAME_CATALOG: GameInfo[] = [
   { id: 'hot', name: 'Hot Seat', pitch: 'Secretly vote for who fits the prompt best.', icon: '🔥', vibe: 'Read Your Friends', minPlayers: 3, maxPlayers: 12, minutes: '5 min', tier: 'free', theme: 'theme-hot' },
   { id: 'rank', name: 'Rank It', pitch: 'Guess the secret ranking your friend just made.', icon: '📊', vibe: 'Read Your Friends', minPlayers: 3, maxPlayers: 12, minutes: '7 min', tier: 'host', theme: 'theme-hot' },
   { id: 'dial', name: 'Dial It', pitch: 'Give a clue for a hidden spot on a spectrum.', icon: '🎛️', vibe: 'Read Your Friends', minPlayers: 3, maxPlayers: 12, minutes: '7 min', tier: 'host', theme: 'theme-odd' },
-  { id: 'sketch', name: 'Sketch Chain', pitch: 'Draw, guess, pass. Watch the prompt fall apart.', icon: '✏️', vibe: 'Draw & Guess', minPlayers: 3, maxPlayers: 12, minutes: '10 min', tier: 'host', theme: 'theme-odd' },
+  { id: 'sketch', name: 'Sketch Chain', pitch: 'Draw a secret prompt, pass it on, and watch the guesses drift.', icon: '✏️', vibe: 'Draw & Guess', minPlayers: 4, maxPlayers: 12, minutes: '10 min', tier: 'host', theme: 'theme-odd' },
   { id: 'guess', name: 'Guesstimate', pitch: 'Estimate a real number, then bet on the closest guess.', icon: '🔢', vibe: 'Numbers', minPlayers: 3, maxPlayers: 12, minutes: '6 min', tier: 'host', theme: 'theme-fake' },
 ];
 

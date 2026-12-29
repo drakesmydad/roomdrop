@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { EMOJI_CATEGORIES, searchEmojis } from '../games/emojiCatalog';
-import { BLITZ_ALLITERATION_POINTS, RANK_POSITION_POINTS, blitzAlliteration, rankGuesstimates, rankMarks, scoreRank } from '../games/premiumLogic';
+import { BLITZ_ALLITERATION_POINTS, RANK_POSITION_POINTS, blitzAlliteration, rankGuesstimates, rankMarks, scoreRank, simplifyStrokes } from '../games/premiumLogic';
 import { session } from '../session';
 import type { PlayPayload, PrivateView, PublicRoom, Stroke } from '../types';
 import { DIAL_TARGET_COLOR, DialFace, dialPlayerColor } from './DialFace';
@@ -35,7 +35,6 @@ export function PremiumPlay({
   const [emojiQuery, setEmojiQuery] = useState('');
   const [order, setOrder] = useState<string[]>([]);
   const [strokes, setStrokes] = useState<Stroke[]>([]);
-  const [chainStep, setChainStep] = useState(0);
   const [spyCrossed, setSpyCrossed] = useState<string[]>([]);
   const [spyGuessing, setSpyGuessing] = useState(false);
   const [spyAccusing, setSpyAccusing] = useState(false);
@@ -49,7 +48,6 @@ export function PremiumPlay({
     setTruths(['', '', '']);
     setAnswers({});
     setOrder(play?.rank?.items ?? []);
-    setChainStep(0);
     setSpyGuessing(false);
     setSpyAccusing(false);
   }, [play?.phase, play?.sketch?.turn, play?.truths?.index]);
@@ -111,50 +109,18 @@ export function PremiumPlay({
       ) : null}
 
       {play.game === 'sketch' && play.sketch ? (
-        <>
-          {play.phase === 'sketch-draw' ? (
-            <>
-              <p>Draw: {you?.play?.sketch?.prompt ?? you?.play?.sketch?.guess ?? 'the last guess'}</p>
-              <SketchPad strokes={strokes} setStrokes={setStrokes} />
-              <button className="btn" data-testid="sketch-submit" disabled={submitted} onClick={() => act({ kind: 'draw', strokes })}>
-                Pass drawing
-              </button>
-            </>
-          ) : null}
-          {play.phase === 'sketch-guess' ? (
-            <>
-              <SketchPreview strokes={you?.play?.sketch?.strokes ?? []} />
-              <input className="field" data-testid="sketch-guess" value={draft} onChange={(event) => setDraft(event.target.value)} placeholder="What is this?" />
-              <button className="btn" disabled={submitted} onClick={() => act({ kind: 'text', text: draft })}>
-                Submit guess
-              </button>
-            </>
-          ) : null}
-          {play.phase === 'sketch-reveal' && play.sketch.chains ? (
-            <div data-testid="premium-reveal">
-              {play.sketch.chains.map((chain, index) => (
-                <div key={index} className="stack">
-                  <strong>Chain {index + 1}</strong>
-                  {chain.slice(0, chainStep + 1).map((step, stepIndex) => (
-                    <p key={stepIndex} className="small">
-                      {nameOf(step.playerId)} · {step.kind} {step.text ?? ''}
-                    </p>
-                  ))}
-                </div>
-              ))}
-              <button className="btn secondary" onClick={() => setChainStep((value) => value + 1)}>
-                Next step
-              </button>
-            </div>
-          ) : null}
-          {play.phase === 'sketch-vote'
-            ? room.players.map((player, index) => (
-                <button key={player.id} className="vote-btn" data-testid="vote-player" onClick={() => act({ kind: 'vote', targetId: player.id })}>
-                  Chain {index + 1} · started by {player.name}
-                </button>
-              ))
-            : null}
-        </>
+        <SketchChain
+          room={room}
+          you={you}
+          isHost={isHost}
+          submitted={submitted}
+          strokes={strokes}
+          setStrokes={setStrokes}
+          draft={draft}
+          setDraft={setDraft}
+          act={act}
+          nameOf={nameOf}
+        />
       ) : null}
 
       {play.game === 'dial' && play.dial ? (
@@ -487,7 +453,7 @@ export function PremiumPlay({
       ) : null}
 
       {submitted && !/reveal|score|talk|night|day/.test(play.phase) ? <p className="muted">Locked in. Waiting for everyone else…</p> : null}
-      {isHost && (play.phase.endsWith('-reveal') || play.phase.endsWith('-score') || play.phase === 'blitz-review' || play.phase === 'truths-reveal' || play.phase === 'night-reveal-end') && play.phase !== 'night-reveal' ? (
+      {isHost && (play.phase.endsWith('-reveal') || play.phase.endsWith('-score') || play.phase === 'blitz-review' || play.phase === 'truths-reveal' || play.phase === 'night-reveal-end') && play.phase !== 'night-reveal' && play.phase !== 'sketch-reveal' ? (
         <button className="btn" data-testid="continue" onClick={() => session.act({ type: 'continue' })}>
           {play.phase === 'blitz-review' ? 'Confirm scores' : 'Continue'}
         </button>
@@ -870,6 +836,124 @@ function SpyHunt({
   );
 }
 
+function SketchChain({
+  room,
+  you,
+  isHost,
+  submitted,
+  strokes,
+  setStrokes,
+  draft,
+  setDraft,
+  act,
+  nameOf,
+}: {
+  room: PublicRoom;
+  you: PrivateView | null;
+  isHost: boolean;
+  submitted: boolean;
+  strokes: Stroke[];
+  setStrokes: (strokes: Stroke[]) => void;
+  draft: string;
+  setDraft: (value: string) => void;
+  act: (payload: PlayPayload) => void;
+  nameOf: (id?: string) => string;
+}) {
+  const play = room.play!;
+  const sketch = play.sketch!;
+  const strokesRef = useRef(strokes);
+  const draftRef = useRef(draft);
+  strokesRef.current = strokes;
+  draftRef.current = draft;
+
+  useEffect(() => {
+    if (!play.timerEndsAt || submitted) return;
+    if (play.phase !== 'sketch-draw' && play.phase !== 'sketch-guess') return;
+    const wait = Math.max(0, play.timerEndsAt - Date.now());
+    const timer = window.setTimeout(() => {
+      if (play.phase === 'sketch-draw') act({ kind: 'draw', strokes: simplifyStrokes(strokesRef.current) });
+      if (play.phase === 'sketch-guess') act({ kind: 'text', text: draftRef.current || 'no guess' });
+    }, wait);
+    return () => window.clearTimeout(timer);
+  }, [play.phase, play.timerEndsAt, submitted]);
+
+  const chain = sketch.chains?.[sketch.revealChain ?? 0] ?? [];
+  const revealStep = sketch.revealStep ?? 0;
+  const current = chain[revealStep];
+  const starter = room.players[sketch.revealChain ?? 0];
+
+  return (
+    <>
+      {play.phase === 'sketch-draw' ? (
+        <>
+          <p data-testid="sketch-prompt">Draw: {you?.play?.sketch?.prompt ?? you?.play?.sketch?.guess ?? 'the last guess'}</p>
+          <SketchPad strokes={strokes} setStrokes={setStrokes} />
+          <button className="btn" data-testid="sketch-submit" disabled={submitted} onClick={() => act({ kind: 'draw', strokes: simplifyStrokes(strokes) })}>
+            Done
+          </button>
+        </>
+      ) : null}
+      {play.phase === 'sketch-guess' ? (
+        <>
+          <SketchView strokes={you?.play?.sketch?.strokes ?? []} testId="sketch-guess-drawing" />
+          <input className="field" data-testid="sketch-guess" value={draft} onChange={(event) => setDraft(event.target.value)} placeholder="What is this?" />
+          <button className="btn" data-testid="sketch-guess-submit" disabled={submitted} onClick={() => act({ kind: 'text', text: draft })}>
+            Submit guess
+          </button>
+        </>
+      ) : null}
+      {play.phase === 'sketch-reveal' && current ? (
+        <div className="stack" data-testid="premium-reveal">
+          <p className="small">
+            Chain {(sketch.revealChain ?? 0) + 1} of {sketch.chains?.length ?? 0} · started by {starter?.name ?? 'Someone'}
+          </p>
+          <SketchRevealItem step={current} nameOf={nameOf} big />
+          {chain.slice(0, revealStep).reverse().map((step, index) => (
+            <SketchRevealItem key={`${step.playerId}-${index}`} step={step} nameOf={nameOf} />
+          ))}
+          {isHost ? (
+            <button className="btn" data-testid="sketch-next" onClick={() => act({ kind: 'sketchNext' })}>
+              Next
+            </button>
+          ) : (
+            <p className="muted" data-testid="sketch-wait">Waiting for host to tap Next</p>
+          )}
+        </div>
+      ) : null}
+      {play.phase === 'sketch-vote'
+        ? room.players.map((player, index) => (
+            <button key={player.id} className="vote-btn" data-testid="vote-player" onClick={() => act({ kind: 'vote', targetId: player.id })}>
+              Chain {index + 1} · started by {player.name}
+            </button>
+          ))
+        : null}
+    </>
+  );
+}
+
+function SketchRevealItem({
+  step,
+  nameOf,
+  big,
+}: {
+  step: { playerId: string; kind: 'prompt' | 'draw' | 'guess'; text?: string; strokes?: Stroke[] };
+  nameOf: (id?: string) => string;
+  big?: boolean;
+}) {
+  return (
+    <div className={`sketch-reveal ${big ? 'big' : ''}`} data-testid={big ? 'sketch-reveal-current' : 'sketch-reveal-past'}>
+      {step.kind === 'prompt' ? <p>{nameOf(step.playerId)}'s prompt: {step.text}</p> : null}
+      {step.kind === 'guess' ? <p>{nameOf(step.playerId)} guessed: {step.text}</p> : null}
+      {step.kind === 'draw' ? (
+        <>
+          <p>{nameOf(step.playerId)} drew</p>
+          <SketchView strokes={step.strokes ?? []} testId={big ? 'sketch-reveal-drawing' : 'sketch-reveal-drawing-past'} />
+        </>
+      ) : null}
+    </div>
+  );
+}
+
 function titleFor(phase: string): string {
   if (phase.includes('reveal')) return 'Reveal';
   if (phase.includes('vote')) return 'Vote';
@@ -971,8 +1055,9 @@ function SketchPad({ strokes, setStrokes }: { strokes: Stroke[]; setStrokes: (st
     }
   }, [strokes]);
   function pos(event: { currentTarget: HTMLCanvasElement; clientX: number; clientY: number }): [number, number] {
-    const rect = event.currentTarget.getBoundingClientRect();
-    return [event.clientX - rect.left, event.clientY - rect.top];
+    const canvas = event.currentTarget;
+    const rect = canvas.getBoundingClientRect();
+    return [((event.clientX - rect.left) * canvas.width) / rect.width, ((event.clientY - rect.top) * canvas.height) / rect.height];
   }
   return (
     <div className="stack">
@@ -980,8 +1065,8 @@ function SketchPad({ strokes, setStrokes }: { strokes: Stroke[]; setStrokes: (st
         ref={ref}
         className="sketch"
         data-testid="sketch-canvas"
-        width={280}
-        height={220}
+        width={300}
+        height={240}
         onPointerDown={(event) => {
           drawing.current = true;
           setStrokes([...strokes, { color: color.current, points: [pos(event)] }]);
@@ -1015,8 +1100,24 @@ function SketchPad({ strokes, setStrokes }: { strokes: Stroke[]; setStrokes: (st
   );
 }
 
-function SketchPreview({ strokes }: { strokes: Stroke[] }) {
-  return <SketchPad strokes={strokes} setStrokes={() => undefined} />;
+function SketchView({ strokes, testId }: { strokes: Stroke[]; testId: string }) {
+  const ref = useRef<HTMLCanvasElement>(null);
+  useEffect(() => {
+    const canvas = ref.current;
+    const ctx = canvas?.getContext('2d');
+    if (!canvas || !ctx) return;
+    ctx.fillStyle = '#101422';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    for (const stroke of strokes) {
+      ctx.strokeStyle = stroke.color;
+      ctx.lineWidth = 4;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      stroke.points.forEach(([x, y], index) => (index === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y)));
+      ctx.stroke();
+    }
+  }, [strokes]);
+  return <canvas ref={ref} className="sketch" data-testid={testId} data-strokes={strokes.length} width={300} height={240} />;
 }
 
 function RankReveal({

@@ -66,6 +66,39 @@ export function spyAskTargets(playerIds: string[], askerId: string, blockedAskId
   return playerIds.filter((id) => id !== askerId && id !== blockedAskId);
 }
 
+/** Even tables play N steps. Odd tables add one final guess by the chain starter so the chain ends on a guess. */
+export function sketchStepCount(playerCount: number): number {
+  return playerCount % 2 === 0 ? playerCount : playerCount + 1;
+}
+
+export function sketchActorId(playerIds: string[], chainIndex: number, step: number): string {
+  return playerIds[(chainIndex + step) % playerIds.length]!;
+}
+
+export function sketchStepKind(step: number): 'draw' | 'guess' {
+  return step % 2 === 0 ? 'draw' : 'guess';
+}
+
+export function simplifyStrokes(strokes: Array<{ color: string; points: Array<[number, number]> }>): Array<{ color: string; points: Array<[number, number]> }> {
+  const simplified = strokes.slice(0, 48).map((stroke) => {
+    const points: Array<[number, number]> = [];
+    for (const [x, y] of stroke.points) {
+      const point: [number, number] = [Math.round(x), Math.round(y)];
+      const prev = points[points.length - 1];
+      if (prev && Math.hypot(point[0] - prev[0], point[1] - prev[1]) < 2) continue;
+      points.push(point);
+      if (points.length >= 160) break;
+    }
+    return { color: stroke.color.slice(0, 16), points };
+  }).filter((stroke) => stroke.points.length > 0);
+  let json = JSON.stringify(simplified);
+  while (json.length > 18000 && simplified.length > 1) {
+    simplified.pop();
+    json = JSON.stringify(simplified);
+  }
+  return simplified;
+}
+
 export function dialZone(guess: number, target: number): { zone: 'bullseye' | 'close' | 'near' | 'miss'; points: number } {
   const dist = Math.abs(guess - target);
   if (dist <= 5) return { zone: 'bullseye', points: 4 };

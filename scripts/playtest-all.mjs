@@ -91,6 +91,8 @@ async function playUntilLobby(page, shotName) {
     await clickIf(page, 'spy-nominate');
     await clickIf(page, 'spy-vote-no');
     await clickIf(page, 'sketch-submit');
+    await clickIf(page, 'sketch-guess-submit');
+    await clickIf(page, 'sketch-next');
     if (await page.getByTestId('sketch-guess').count()) {
       await page.getByTestId('sketch-guess').fill('a weird animal');
       await page.getByRole('button', { name: 'Submit guess' }).click({ timeout: 800 }).catch(() => {});

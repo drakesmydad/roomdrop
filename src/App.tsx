@@ -1233,6 +1233,27 @@ function SettingsSheet({
             </button>
           );
         })}
+        {room.settings.game === 'sketch' ? (
+          <div className="stack">
+            <p className="small">Sketch Chain draw timer</p>
+            {[
+              [15, '15 sec'],
+              [60, '60 sec'],
+              [75, '75 sec'],
+              [90, '90 sec'],
+            ].map(([seconds, label]) => (
+              <button
+                key={seconds}
+                className={`btn ${room.settings.sketchDrawSec === seconds ? '' : 'secondary'}`}
+                data-testid={`sketch-timer-${seconds}`}
+                disabled={!isHost}
+                onClick={() => session.act({ type: 'setSketchTimer', seconds: Number(seconds) })}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        ) : null}
         {room.settings.game === 'spy' ? (
           <div className="stack">
             <p className="small">Spy Hunt timer</p>

@@ -25,6 +25,10 @@ import {
   scoreSpyRound,
   scoreTruths,
   spyAskTargets,
+  simplifyStrokes,
+  sketchActorId,
+  sketchStepCount,
+  sketchStepKind,
   type NightRole,
   type SpyOutcome,
 } from '../games/premiumLogic';
@@ -65,11 +69,11 @@ export class PremiumRuntime {
     private familyFilter: () => boolean,
   ) {}
 
-  start(game: GameId, players: Player[], options?: { spyTimerSec?: number; hostId?: string }): string | null {
+  start(game: GameId, players: Player[], options?: { spyTimerSec?: number; sketchDrawSec?: number; hostId?: string }): string | null {
     this.secrets = {};
     const ids = players.map((player) => player.id);
     if (game === 'spy') return this.startSpy(players, options?.hostId ?? ids[0]!, options?.spyTimerSec ?? 480);
-    if (game === 'sketch') return this.startSketch(ids);
+    if (game === 'sketch') return this.startSketch(ids, options?.sketchDrawSec ?? 75);
     if (game === 'dial') return this.startDial(ids);
     if (game === 'herd') return this.startHerd();
     if (game === 'guess') return this.startGuess();
@@ -134,7 +138,7 @@ export class PremiumRuntime {
       return null;
     }
     if (game === 'spy') return this.applySpy(actorId, payload, players, hostId);
-    if (game === 'sketch') return this.applySketch(actorId, payload, players);
+    if (game === 'sketch') return this.applySketch(actorId, payload, players, hostId);
     if (game === 'dial') return this.applyDial(actorId, payload, players);
     if (game === 'herd') return this.applyHerd(actorId, payload, players);
     if (game === 'guess') return this.applyGuess(actorId, payload, players);
@@ -147,6 +151,17 @@ export class PremiumRuntime {
   }
 
   tick(now: number, players: Player[]): boolean {
+    if (this.play?.game === 'sketch' && (this.play.phase === 'sketch-draw' || this.play.phase === 'sketch-guess')) {
+      const graceUntil = this.play.sketch?.graceUntil;
+      if (graceUntil && now >= graceUntil) {
+        this.fillSketchMissing(players);
+        return true;
+      }
+      if (this.play.timerEndsAt && now >= this.play.timerEndsAt && !graceUntil) {
+        if (this.play.sketch) this.play.sketch.graceUntil = now + 2000;
+        return true;
+      }
+    }
     if (!this.play?.timerEndsAt || now < this.play.timerEndsAt) return false;
     this.expireTimer(players);
     return true;
@@ -357,7 +372,11 @@ export class PremiumRuntime {
     this.play.scoreDeltas = scoreSpyRound(players.map((player) => player.id), this.secrets.spyId!, outcome);
   }
 
-  private startSketch(ids: string[]): string | null {
+  private sketchDrawSec = 75;
+
+  private startSketch(ids: string[], drawSec: number): string | null {
+    if (ids.length < 4) return 'Need at least 4 players';
+    this.sketchDrawSec = drawSec;
     this.secrets.sketchChains = {};
     this.secrets.sketchInbox = {};
     for (const id of ids) {
@@ -369,19 +388,20 @@ export class PremiumRuntime {
       game: 'sketch',
       phase: 'sketch-draw',
       step: 'Step 1 of 3 · Draw',
-      instruction: 'Draw the prompt on your phone. No letters!',
+      instruction: 'Draw your secret prompt. No letters.',
+      timerEndsAt: Date.now() + drawSec * 1000,
       submittedIds: [],
-      sketch: { turn: 1, maxTurns: Math.min(4, ids.length), promptFor: Object.fromEntries(ids.map((id) => [id, this.secrets.sketchInbox![id]!.prompt!])), mode: 'draw', votes: {} },
+      sketch: { turn: 1, maxTurns: sketchStepCount(ids.length), mode: 'draw', votes: {} },
     };
     return null;
   }
 
-  private applySketch(actorId: string, payload: PlayPayload, players: Player[]): string | null {
+  private applySketch(actorId: string, payload: PlayPayload, players: Player[], hostId: string): string | null {
     if (!this.play?.sketch) return 'No sketch round';
     if (this.play.phase === 'sketch-draw' && payload.kind === 'draw') {
       if (this.play.submittedIds.includes(actorId)) return 'Already submitted';
       const chainId = this.chainOwner(actorId, players);
-      this.secrets.sketchChains![chainId]!.push({ playerId: actorId, kind: 'draw', strokes: payload.strokes });
+      this.secrets.sketchChains![chainId]!.push({ playerId: actorId, kind: 'draw', strokes: simplifyStrokes(payload.strokes) });
       this.play.submittedIds.push(actorId);
       if (this.play.submittedIds.length >= players.length) this.advanceSketch(players);
       return null;
@@ -389,10 +409,15 @@ export class PremiumRuntime {
     if (this.play.phase === 'sketch-guess' && payload.kind === 'text') {
       if (this.play.submittedIds.includes(actorId)) return 'Already submitted';
       const chainId = this.chainOwner(actorId, players);
-      const text = sanitizeText(payload.text, this.familyFilter());
+      const text = sanitizeText(payload.text, this.familyFilter()).slice(0, 40) || 'no guess';
       this.secrets.sketchChains![chainId]!.push({ playerId: actorId, kind: 'guess', text });
       this.play.submittedIds.push(actorId);
       if (this.play.submittedIds.length >= players.length) this.advanceSketch(players);
+      return null;
+    }
+    if (this.play.phase === 'sketch-reveal' && payload.kind === 'sketchNext') {
+      if (actorId !== hostId) return 'Only the host can advance the reveal';
+      this.advanceSketchReveal(players);
       return null;
     }
     if (this.play.phase === 'sketch-vote' && payload.kind === 'vote') {
@@ -406,40 +431,82 @@ export class PremiumRuntime {
 
   private chainOwner(actorId: string, players: Player[]): string {
     const ids = players.map((player) => player.id);
-    const turn = (this.play?.sketch?.turn ?? 1) - 1;
-    const index = ids.indexOf(actorId);
-    return ids[(index - turn + ids.length * 4) % ids.length]!;
+    const step = (this.play?.sketch?.turn ?? 1) - 1;
+    const actorIndex = ids.indexOf(actorId);
+    const chainIndex = (actorIndex - step + ids.length * 8) % ids.length;
+    return ids[chainIndex]!;
+  }
+
+  private fillSketchMissing(players: Player[]): void {
+    if (!this.play?.sketch) return;
+    for (const player of players) {
+      if (this.play.submittedIds.includes(player.id)) continue;
+      if (this.play.phase === 'sketch-draw') this.applySketch(player.id, { kind: 'draw', strokes: this.secrets.sketchInbox?.[player.id]?.strokes ?? [] }, players, player.id);
+      if (this.play.phase === 'sketch-guess') this.applySketch(player.id, { kind: 'text', text: 'no guess' }, players, player.id);
+    }
   }
 
   private advanceSketch(players: Player[]): void {
     if (!this.play?.sketch) return;
     const sketch = this.play.sketch;
+    sketch.graceUntil = undefined;
     if (sketch.turn >= sketch.maxTurns) {
       sketch.chains = players.map((player) => this.secrets.sketchChains![player.id]!);
+      sketch.revealChain = 0;
+      sketch.revealStep = 0;
       this.play.phase = 'sketch-reveal';
       this.play.step = 'Step 3 of 3 · Reveal chains';
       this.play.instruction = 'Watch each chain, then vote for the funniest one.';
+      this.play.timerEndsAt = undefined;
       this.play.submittedIds = [];
+      this.secrets.sketchInbox = {};
       return;
     }
     sketch.turn += 1;
     this.play.submittedIds = [];
     const ids = players.map((player) => player.id);
+    const step = sketch.turn - 1;
     this.secrets.sketchInbox = {};
-    for (const id of ids) {
-      const owner = this.chainOwner(id, players);
-      const last = this.secrets.sketchChains![owner]!.at(-1)!;
-      this.secrets.sketchInbox[id] = last.kind === 'draw' ? { strokes: last.strokes } : { prompt: last.text, guess: last.text };
+    for (let chainIndex = 0; chainIndex < ids.length; chainIndex += 1) {
+      const actorId = sketchActorId(ids, chainIndex, step);
+      const last = this.secrets.sketchChains![ids[chainIndex]!]!.at(-1)!;
+      this.secrets.sketchInbox[actorId] = last.kind === 'draw' ? { strokes: last.strokes } : { prompt: last.text, guess: last.text };
     }
-    if (sketch.mode === 'draw') {
+    if (sketchStepKind(step) === 'guess') {
       sketch.mode = 'guess';
       this.play.phase = 'sketch-guess';
+      this.play.step = 'Step 2 of 3 · Guess';
       this.play.instruction = 'Look at the drawing and type what you think it is.';
+      const guessSec = this.sketchDrawSec <= 15 ? this.sketchDrawSec : Math.min(45, Math.max(30, this.sketchDrawSec - 30));
+      this.play.timerEndsAt = Date.now() + guessSec * 1000;
     } else {
       sketch.mode = 'draw';
       this.play.phase = 'sketch-draw';
+      this.play.step = 'Step 1 of 3 · Draw';
       this.play.instruction = 'Draw the guess you just received.';
+      this.play.timerEndsAt = Date.now() + this.sketchDrawSec * 1000;
     }
+  }
+
+  private advanceSketchReveal(players: Player[]): void {
+    const sketch = this.play?.sketch;
+    if (!this.play || !sketch?.chains) return;
+    const chain = sketch.chains[sketch.revealChain ?? 0] ?? [];
+    const step = sketch.revealStep ?? 0;
+    if (step < chain.length - 1) {
+      sketch.revealStep = step + 1;
+      return;
+    }
+    if ((sketch.revealChain ?? 0) < sketch.chains.length - 1) {
+      sketch.revealChain = (sketch.revealChain ?? 0) + 1;
+      sketch.revealStep = 0;
+      return;
+    }
+    this.play.phase = 'sketch-vote';
+    this.play.step = 'Step 3 of 3 · Vote';
+    this.play.instruction = 'Vote for the funniest chain.';
+    this.play.submittedIds = [];
+    void players;
   }
 
   private finishSketch(players: Player[]): void {
@@ -930,10 +997,7 @@ export class PremiumRuntime {
   continue(players: Player[]): void {
     if (!this.play) return;
     if (this.play.phase === 'truths-reveal') this.nextTruths(players);
-    if (this.play.phase === 'sketch-reveal') {
-      this.play.phase = 'sketch-vote';
-      this.play.instruction = 'Vote for the funniest chain.';
-    }
+    if (this.play.phase === 'sketch-reveal') this.advanceSketchReveal(players);
     if (this.play.phase === 'blitz-review') this.finishBlitz(players);
     if (this.play.phase === 'night-day') this.beginDayVote();
     if (this.play.phase === 'spy-final') this.applySpy(players.find((player) => player.isHost)?.id ?? players[0]!.id, { kind: 'spyStartFinal' }, players, players.find((player) => player.isHost)?.id ?? players[0]!.id);
@@ -977,15 +1041,15 @@ export class PremiumRuntime {
   botSketchFix(bot: Player, players: Player[]): boolean {
     if (!this.play?.sketch || this.play.submittedIds.includes(bot.id)) return false;
     if (this.play.phase === 'sketch-draw') {
-      this.applySketch(bot.id, { kind: 'draw', strokes: botDoodle(this.rng) }, players);
+      this.applySketch(bot.id, { kind: 'draw', strokes: botDoodle(this.rng) }, players, bot.id);
       return true;
     }
     if (this.play.phase === 'sketch-guess') {
-      this.applySketch(bot.id, { kind: 'text', text: pickOne(['a weird animal', 'looks like pizza', 'maybe a robot', 'is that a hat'], this.rng) }, players);
+      this.applySketch(bot.id, { kind: 'text', text: pickOne(['a weird animal', 'looks like pizza', 'maybe a robot', 'is that a hat'], this.rng) }, players, bot.id);
       return true;
     }
     if (this.play.phase === 'sketch-vote') {
-      this.applySketch(bot.id, { kind: 'vote', targetId: pickOne(players, this.rng).id }, players);
+      this.applySketch(bot.id, { kind: 'vote', targetId: pickOne(players, this.rng).id }, players, bot.id);
       return true;
     }
     return false;

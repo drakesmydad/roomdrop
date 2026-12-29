@@ -135,6 +135,7 @@ export interface RoomSettings {
   twists: OddTwists;
   familyFilter: boolean;
   spyTimerSec: number;
+  sketchDrawSec: number;
 }
 
 export interface ChatLine {
@@ -201,10 +202,12 @@ export interface PlayPublic {
   sketch?: {
     turn: number;
     maxTurns: number;
-    promptFor: Record<string, string>;
     mode: 'draw' | 'guess';
     chains?: Array<Array<{ playerId: string; kind: 'prompt' | 'draw' | 'guess'; text?: string; strokes?: Stroke[] }>>;
     votes: Record<string, string>;
+    revealChain?: number;
+    revealStep?: number;
+    graceUntil?: number;
   };
   dial?: {
     left: string;
@@ -361,6 +364,7 @@ export type RoomAction =
   | { type: 'setTwists'; twists: Partial<OddTwists> }
   | { type: 'setFilter'; familyFilter: boolean }
   | { type: 'setSpyTimer'; seconds: number }
+  | { type: 'setSketchTimer'; seconds: number }
   | { type: 'startRound' }
   | { type: 'readyReveal' }
   | { type: 'submitClue'; text: string }
@@ -381,6 +385,7 @@ export type PlayPayload =
   | { kind: 'dial'; value: number }
   | { kind: 'rank'; order: string[] }
   | { kind: 'draw'; strokes: Stroke[] }
+  | { kind: 'sketchNext' }
   | { kind: 'emoji'; emojis: string[] }
   | { kind: 'vote'; targetId: string }
   | { kind: 'choice'; value: string }

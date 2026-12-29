@@ -23,9 +23,9 @@ const STEPS: Record<GameId, [string, string, string]> = {
     'An accusation needs a unanimous yes from everyone except the accused. The spy can stop and guess the location. If time runs out and nobody is convicted, the spy wins.',
   ],
   sketch: [
-    'Draw the prompt on your phone. No letters.',
-    'The next player guesses, then someone draws that guess.',
-    'Watch the chains fall apart and vote for the funniest one.',
+    'You get a secret prompt. Draw it. No letters.',
+    'The next player sees only your drawing and guesses. The next player draws that guess. Keep passing until the chain ends on a guess.',
+    'The host reveals each chain one step at a time. Then vote for the funniest chain.',
   ],
   dial: [
     'The clue-giver sees a needle on a half-circle dial.',

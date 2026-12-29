@@ -76,6 +76,7 @@ export class RoomEngine {
       twists: { ...DEFAULT_TWISTS },
       familyFilter: true,
       spyTimerSec: 480,
+      sketchDrawSec: 75,
     };
     this.room = {
       code: options.code,
@@ -140,6 +141,11 @@ export class RoomEngine {
         if (actorId !== this.room.hostId) return 'Only the host can change the timer';
         if (![20, 300, 360, 480, 600].includes(action.seconds)) return 'Pick a Spy Hunt timer';
         this.room.settings.spyTimerSec = action.seconds;
+        return null;
+      case 'setSketchTimer':
+        if (actorId !== this.room.hostId) return 'Only the host can change the timer';
+        if (![15, 60, 75, 90].includes(action.seconds)) return 'Pick a Sketch Chain timer';
+        this.room.settings.sketchDrawSec = action.seconds;
         return null;
       case 'startRound':
         if (actorId !== this.room.hostId) return 'Only the host can start';
@@ -319,6 +325,7 @@ export class RoomEngine {
     if (isPremiumGame(game)) {
       const error = this.premium.start(game, this.room.players, {
         spyTimerSec: this.room.settings.spyTimerSec ?? 480,
+        sketchDrawSec: this.room.settings.sketchDrawSec ?? 75,
         hostId: this.room.hostId,
       });
       this.room.play = this.premium.play ?? undefined;
@@ -554,7 +561,7 @@ export class RoomEngine {
     if (phase === 'play') {
       const play = this.premium.play;
       if (!play) return;
-      if (play.phase === 'truths-reveal' || play.phase === 'sketch-reveal' || play.phase === 'blitz-review' || play.phase === 'night-day' || play.phase === 'spy-final') {
+      if (play.phase === 'truths-reveal' || play.phase === 'blitz-review' || play.phase === 'night-day' || play.phase === 'spy-final') {
         this.premium.continue(this.room.players);
         this.room.play = this.premium.play ?? undefined;
         return;

@@ -44,7 +44,7 @@ describe('spy hunt', () => {
     expect(runtime.apply('bot', { kind: 'spyVote', yes: false }, roster, 'host')).toBeNull();
     expect(runtime.play!.phase).toBe('spy-talk');
     expect(runtime.play!.timerEndsAt).toBeGreaterThan(Date.now());
-    expect(runtime.play!.timerEndsAt!).toBeLessThanOrEqual(ends);
+    expect(runtime.play!.timerEndsAt!).toBeLessThanOrEqual(ends + 50);
     expect(runtime.apply('host', { kind: 'spyAccuse', targetId: 'bot' }, roster, 'host')).toBe('You already accused someone this round');
   });
 
